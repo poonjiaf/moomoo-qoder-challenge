@@ -1,0 +1,46 @@
+{
+  "purpose": "Qoder Cloud Agents environment for the Moomoo x Qoder paper-trading challenge",
+  "account": "5829806",
+  "trading": "paper only (moomoo sim); no live orders, no crypto",
+  "toolchain": [
+    {
+      "name": "moomoo CLI",
+      "version": "0.5.0",
+      "source": "https://github.com/MoomooOpen/moomoo-cli/releases",
+      "asset": {
+        "darwin_amd64": "moomoo_v0.5.0_darwin_amd64.tar.gz",
+        "darwin_arm64": "moomoo_v0.5.0_darwin_arm64.tar.gz",
+        "linux_amd64": "moomoo_v0.5.0_linux_amd64.tar.gz",
+        "linux_arm64": "moomoo_v0.5.0_linux_arm64.tar.gz"
+      },
+      "sha256_linux_amd64": "20b7ee3410548e304797865c5c941e26ea25b2fe8f918545d6c0bf3ba58e3dfc",
+      "checksums_asset": "moomoo_checksums.txt",
+      "install": "download pinned release asset, verify against moomoo_checksums.txt, extract the single moomoo binary to $HOME/.moomoo/bin"
+    },
+    {
+      "name": "python",
+      "version": "3.12",
+      "source": "container image"
+    }
+  ],
+  "payload": {
+    "description": "This repository's runner scripts, packed with tar+xz and embedded in the environment setup_script (no upload API exists and setup_script is capped at 64 KiB).",
+    "tarball_sha256": "752aa6f8c38957aeddc43c80d4eb704df813456640a2ec1a81e6dfee5a4a225f",
+    "files": [
+      "bullish.py",
+      "bearish.py",
+      "bullishsoxl.py",
+      "bearishsoxs.py",
+      "risk_guard.py",
+      "start_agents.sh",
+      "qca/bootstrap.sh"
+    ],
+    "unpack_to": "/data/workspace/challenge",
+    "verify": "setup_script recomputes the sha256 of the decoded tarball and aborts on mismatch"
+  },
+  "runtime": {
+    "login": "moomoo auth login --no-browser --client-name qca-challenge (device code, one human approval per sandbox)",
+    "gate": "qca/bootstrap.sh requires 'Status logged in' and 'Quote Access yes' before starting any runner",
+    "flatten": "19:50 ET for TQQQ/SQQQ/SOXL/SOXS; 15:50 ET for 0DTE option legs"
+  }
+}
