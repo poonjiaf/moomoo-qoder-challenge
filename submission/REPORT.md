@@ -393,9 +393,9 @@ died, and the guard closed the leg. *Fix (v1.51):* limit-only exits that cross t
 per attempt with cancel-and-replace, `place()` that returns None instead of raising, an exit that
 waits for a co-tenant's working order, and the close lock armed at 15:49:40 ET. 39 offline tests.
 
-Three defects that were still open on this deck's first build were closed on 2026-11-28, each in
-code with tests rather than in a note. They are stated here with what closed them, because an
-open item that quietly disappears is the same thing as a claim.
+Three further defects found in this build were closed on 2026-11-28, each in
+code with tests rather than in a note. They are recorded here with what closed them, because an
+item that quietly disappears is the same thing as a claim.
 
 **Closed 1 — the phantom group.** An entry that never became a position still held the day's group
 slot: `in_group` stayed true, `groups_used` stayed counted, and no new trigger could fire, while a
