@@ -380,7 +380,12 @@ raised through the entry path and the runner halted holding the long to the cash
 (v1.53):* `place()` turns a refusal into a logged `order_rejected` and never raises; the short is
 retried every 10 s for 60 s; if it is still refused the long is sold back and the entry aborts.
 Tested offline (30 tests) — the retry path itself has not yet met a live refusal, which is stated
-plainly in the changelog rather than claimed as proven.
+plainly in the changelog rather than claimed as proven. *What the trade would have made:* the
+`entry_plan` at 15:16:04 ET set a 10.35 short limit, 5.30 points net (US$530) on the 7180/7195
+vertical; **SPX settled 7182.78** at 16:00 ET, so the spread was worth 2.78 and the position would
+have paid 5.30 − 2.78 = **2.52 points, +US$252** at lot 100. The refusal therefore swung the trade
+by **US$757** — not a market loss, and not inside the plan's worst case (9.70 points, US$970),
+which the unhedged long never had a chance to be measured against.
 
 **F8. 2026-11-24 — OTSpread could not exit and died at 15:50.** Its exit used market orders,
 which this simulator rejects on options; the fallback raised out of `close_position`, the process

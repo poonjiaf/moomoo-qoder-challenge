@@ -58,8 +58,8 @@
     </div>
 
     <div class="actions">
-      <a class="btn solid" href="#deck">Read the 13 slides</a>
-      <a class="btn" href="assets/Moomoo_Qoder_Submission.pptx" download>Download deck (.pptx, 47 KB)</a>
+      <a class="btn solid" href="#deck">Read the 14 slides</a>
+      <a class="btn" href="assets/Moomoo_Qoder_Submission.pptx" download>Download deck (.pptx, 50 KB)</a>
       <a class="btn" href="assets/qoder-challenge-agent.zip" download>Download package (.zip, 497 KB)</a>
     </div>
   </div>
@@ -72,12 +72,12 @@
         <span class="sec-tag">01 / Presentation</span>
         <h2 style="margin-top:6px">The deck, slide by slide</h2>
       </div>
-      <p class="sec-note">The same 13 slides as the downloaded .pptx. Arrow keys work; the numbered buttons jump.</p>
+      <p class="sec-note">The same 14 slides as the downloaded .pptx. Arrow keys work; the numbered buttons jump.</p>
     </div>
 
     <div class="deck-shell" id="deckshell" tabindex="0" aria-label="Slide deck">
       <div class="deck-bar">
-        <div><span id="counter">01 / 13</span></div>
+        <div><span id="counter">01 / 14</span></div>
         <div class="mid" id="bartitle">Cover</div>
         <div class="deck-nav">
           <button class="navbtn" id="prev" aria-label="Previous slide">&#8592;</button>
@@ -110,7 +110,7 @@
             </div>
             <div class="card">
               <h4>How to read it</h4>
-              <p>Slides 2&ndash;6 are the design, 7&ndash;10 the record, 11&ndash;12 what worked and what failed, 13 what ships. Evidence tables and downloads follow the deck.</p>
+              <p>Slides 2&ndash;6 are the design, 7&ndash;10 the record, 11&ndash;12 what worked and what failed, 13 one incident in full, 14 what ships. Evidence tables and downloads follow the deck.</p>
             </div>
           </div>
 
@@ -424,8 +424,50 @@
         </article>
 
         <!-- 13 -->
+        <article class="slide" data-title="How DropDrop lost its short leg">
+          <p class="s-kicker">13 / What failed &middot; one incident in full</p>
+          <h3 class="s-title">How DropDrop lost its short leg</h3>
+          <p class="s-lede">An SPXW 0DTE credit vertical on 2026-11-25: the broker took one leg, refused the other, and the code had no fallback for half a structure.</p>
+
+          <div class="s-cols three">
+            <div class="card">
+              <h4>01 &middot; Intended</h4>
+              <p>Buy the <span class="mono">7195C</span> wing 15 points above the money, then sell the <span class="mono">7180C</span> ATM leg. The account refuses an uncovered short, so the long has to exist first.</p>
+            </div>
+            <div class="card">
+              <h4>02 &middot; What the broker did</h4>
+              <p>The 7195C filled at <strong>5.05</strong> &mdash; US$505 at lot 100. The 7180C sell returned <span class="mono">[SERVER_ERROR] backend business error</span>. Half a structure sat on the book.</p>
+            </div>
+            <div class="card">
+              <h4>03 &middot; Why it ended there</h4>
+              <p><span class="mono">place()</span> called the CLI unguarded, so the refusal raised out of the entry path. The runner stopped holding the long alone, and the 16:00 ET settlement closed it at <strong>&minus;US$505</strong>.</p>
+            </div>
+          </div>
+
+          <div class="s-cols" style="margin-top:12px">
+            <div class="card">
+              <h4>The patch &middot; v1.53, 27 Nov &middot; 30 offline tests</h4>
+              <ul style="margin:0;padding-left:16px;font-size:13px;line-height:1.65;color:#b9c3ce">
+                <li><span class="mono">place()</span> catches a refusal, logs <span class="mono">order_rejected</span> and returns nothing &mdash; it can no longer end the runner.</li>
+                <li><span class="mono">sell_short_with_retry()</span>: 6 attempts 10 s apart inside a 60 s window, returning at once when the broker accepts.</li>
+                <li>Still refused at 60 s: the long is sold back at the bid and the entry aborts; <span class="mono">halted</span> only if that unwind also fails.</li>
+                <li>A refused order no longer counts toward the 8-order day budget; the FOMC debit vertical takes the same path.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h4>If the short had filled</h4>
+              <p style="font-size:30px;font-weight:700;color:var(--site-accent);margin:0 0 8px;line-height:1.1">+US$252</p>
+              <p>Credit <strong>5.30 points</strong> at the planned 10.35 limit. SPX settled <strong>7182.78</strong>, so the 7180/7195 spread pays 5.30 &minus; 2.78 = <strong>2.52 points</strong> at lot 100.</p>
+              <p class="fix"><strong>The swing</strong> the refusal turned that into &minus;US$505 on the unhedged long: US$757, on a trade that was inside its own risk envelope.</p>
+            </div>
+          </div>
+
+          <p class="s-foot">still unproven &mdash; the retry only fires against a live refusal, so its first exercise is the next refused short; the code loads at the next 03:40 SGT launch. settlement US..SPX 16:00 ET close 7182.78 on 2026-11-25. source: decisions.jsonl entry_plan at 15:16:04 ET, and the 2026-11-25 DropDrop orders in orders.csv.</p>
+        </article>
+
+        <!-- 14 -->
         <article class="slide" data-title="What ships, and what is still open">
-          <p class="s-kicker">13 / Delivery</p>
+          <p class="s-kicker">14 / Delivery</p>
           <h3 class="s-title">What ships, and what is still open</h3>
 
           <div class="s-cols">
@@ -564,7 +606,7 @@
 
     <div class="pkg">
       <ul class="filelist">
-        <li><span><a href="assets/Moomoo_Qoder_Submission.pptx" download>Moomoo_Qoder_Submission.pptx</a><span class="ds">13 slides, editable, 1280&times;720</span></span><span class="sz">47 KB</span></li>
+        <li><span><a href="assets/Moomoo_Qoder_Submission.pptx" download>Moomoo_Qoder_Submission.pptx</a><span class="ds">14 slides, editable, 1280&times;720</span></span><span class="sz">50 KB</span></li>
         <li><span><a href="assets/qoder-challenge-agent.zip" download>qoder-challenge-agent.zip</a><span class="ds">117 files: runners, guards, agents, specs, tests, evidence</span></span><span class="sz">497 KB</span></li>
         <li><span><a href="assets/REPORT.md" download>REPORT.md</a><span class="ds">The written submission: design, results, failures, open items</span></span><span class="sz">26 KB</span></li>
         <li><span><a href="assets/decisions.jsonl" download>decisions.jsonl</a><span class="ds">957 decision records, one JSON object per line</span></span><span class="sz">240 KB</span></li>
