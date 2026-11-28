@@ -50,14 +50,23 @@ MISMATCH_HALT_S = 20
 MIN_MOVE = 0.10  # 10 cents of SPY: smaller 1-minute changes count as flat
 FLATTEN_HHMM = (19, 50)
 LAST_ENTRY_HHMM = (19, 40)
+MIDDAY_FLATTEN_HHMM = (15, 55)  # first zero of the day: the whole group is sold
+MIDDAY_PAUSE_HHMM = (15, 45)  # no new entries from here until RTH closes
+MIDDAY_RESUME_HHMM = (16, 0)  # entries re-arm with the postmarket session
+HALF_DAYS = {"2026-11-27"}  # early close 13:00 ET: flat before the bell, never postmarket
+HALF_DAY_ENTRY_STOP_HHMM = (12, 30)  # last entry on a half day
+HALF_DAY_FLATTEN_HHMM = (12, 55)     # whole group sold 5 minutes before the early close
+HALF_DAY_CLOSE_HHMM = (13, 0)
 SESSION_START = (4, 0)
 SESSION_END = (20, 0)
 MAX_POSITION_PCT = 0.05
 MAX_BUY_PCT = 0.005  # per-buy notional cap: 0.5% of equity (5 buys = 2.5%)
 MAX_CONCURRENT = 10
 MAX_GROSS_PCT = 0.38  # webinar ceiling: 35-38% target under the 40% limit; current lots keep deployment near 25%
-STOP_LOSS_PCT = 0.01  # the only exit: 1% below average entry
-DAILY_LOSS_PCT = 0.02
+STOP_LOSS_PCT = 0.03  # the only exit: 3% trail under the group high (owner, 2026-11-20)
+QUOTE_KEYS = ("last_price", "bid_price", "pre_price", "after_price",
+              "overnight_price", "prev_close_price")
+DAILY_LOSS_PCT = 0.15  # -15% of equity stops the day (owner, 2026-11-20; was 5%)
 BUCKET_MS = 60_000  # 1-minute buckets: Rule A spans 5 minutes, Rule B 10 minutes + 3
 GAP_RESET_SECONDS = 90  # a single missed 1-minute bucket must not erase a trend
 MAX_BUCKET_AGE_MS = 180_000  # drop prints older than 3 min so a stale bucket is never replayed
@@ -128,7 +137,29 @@ def past(now_et: datetime, hhmm: tuple[int, int]) -> bool:
     return minutes_now(now_et) >= hhmm[0] * 60 + hhmm[1]
 
 
+def is_half_day(now_et: datetime) -> bool:
+    return now_et.strftime("%Y-%m-%d") in HALF_DAYS
+
+
+def entries_paused(now_et: datetime) -> bool:
+    if is_half_day(now_et):
+        return past(now_et, HALF_DAY_ENTRY_STOP_HHMM)
+    minutes = minutes_now(now_et)
+    return (MIDDAY_PAUSE_HHMM[0] * 60 + MIDDAY_PAUSE_HHMM[1]
+            <= minutes < MIDDAY_RESUME_HHMM[0] * 60 + MIDDAY_RESUME_HHMM[1])
+
+
+def midday_flush_due(now_et: datetime, state: dict) -> bool:
+    if is_half_day(now_et):
+        return (past(now_et, HALF_DAY_FLATTEN_HHMM)
+                and (state.get("qty") or 0) > 0 and not state.get("exit_requested"))
+    return (past(now_et, MIDDAY_FLATTEN_HHMM) and not past(now_et, MIDDAY_RESUME_HHMM)
+            and (state.get("qty") or 0) > 0 and not state.get("exit_requested"))
+
+
 def session_flag(now_et: datetime) -> str:
+    if is_half_day(now_et):
+        return "RTH" if (9, 30) <= (now_et.hour, now_et.minute) < HALF_DAY_CLOSE_HHMM else "EXTENDED"
     return "RTH" if (9, 30) <= (now_et.hour, now_et.minute) < (16, 0) else "EXTENDED"
 
 
@@ -150,6 +181,7 @@ def default_state() -> dict:
         "lots": 0,
         "qty": 0,
         "avg_cost": 0.0,
+        "trail_high": 0.0,
         "up_streak": 0,
         "down_streak": 0,
         "nonup_streak": 0,
@@ -357,18 +389,20 @@ def quote(symbol: str) -> dict:
 
 
 def recent_buckets(now_et: datetime) -> list[tuple[int, float]]:
+    # 1-minute bars, not prints: at ~62 SPY prints/s the newest 750 prints covered 12 s,
+    # so no closed bucket ever entered the window and the runner saw no signal.
     period = tick_period(now_et)
-    payload = cli_json(["ticker", SIGNAL, "-n", str(TICK_COUNT), "--period", period])
+    ext = "0" if period == "NORMAL" else "1"
+    payload = cli_json(["kline", SIGNAL, "--ktype", "1", "--num", str(min(370, TICK_COUNT)),
+                        "--extended-time", ext])
+    body = payload.get("data", payload) if isinstance(payload, dict) else payload
     buckets: dict[int, float] = {}
-    for t in find_list(payload, "ticker_list"):
-        if pick(t, "period_type") != period:
-            continue
-        ts = num(pick(t, "time"))
-        price = num(pick(t, "price"))
+    for bar in find_list(body, "kline_list"):
+        ts = num(pick(bar, "time_key", "time"))
+        price = num(pick(bar, "close_price", "close"))
         if ts <= 0 or price <= 0:
             continue
-        bucket = int(ts // BUCKET_MS * BUCKET_MS)
-        buckets[bucket] = price  # newest print seen each poll, so a 1-minute bucket settles on its close
+        buckets[int(ts // BUCKET_MS * BUCKET_MS)] = price
     return sorted(buckets.items())
 
 
@@ -402,22 +436,52 @@ def sell_price() -> float:
     return round(last * 0.999, 2) if last > 0 else 0.0
 
 
-def stop_level(avg: float) -> float:
-    """Price at which the group's 1% stop fires."""
-    return round(avg * (1 - STOP_LOSS_PCT), 4)
+def trail_stop(state: dict, price: float) -> float:
+    """Trailing stop: STOP_LOSS_PCT under the highest price since the group opened.
+
+    `trail_high` ratchets up with the live price and is seeded from the group's
+    average entry (the broker's cost after a restart), so a group that never
+    trades above its entry still carries a STOP_LOSS_PCT-below-entry floor.
+    Returns 0.0 when the quote is missing, so an outage cannot fire the stop.
+    """
+    if price <= 0:
+        return 0.0
+    high = num(state.get("trail_high")) or num(state.get("avg_cost"))
+    if high <= 0:
+        return 0.0
+    if price > high:
+        high = price
+    state["trail_high"] = high
+    return round(high * (1 - STOP_LOSS_PCT), 4)
 
 
-def trade_last() -> float:
-    """Last traded price of the traded symbol; 0.0 when the quote is unavailable.
+def trade_last(now_et=None, detail=None) -> float:
+    """Price the stop compares against, read from the session that is trading.
 
     The bucket price is the signal symbol (SPY/SOXX), never comparable to the
-    traded symbol's cost basis, so the stop must read its own quote.
+    traded symbol's cost basis, so the stop must read its own quote. Outside
+    RTH the snapshot's last_price stays on the previous RTH close until the
+    next regular print (2026-11-18 premarket: last 51.81 vs pre 53.23), so read
+    the session's own print there. In RTH the bid is read first: it is the
+    price the exit actually sells at, and it is live from the opening bell.
     """
     try:
         q = quote(TRADE)
     except Exception:  # noqa: BLE001
         return 0.0
-    for key in ("last_price", "bid_price"):
+    if detail is not None:
+        for key in QUOTE_KEYS:
+            detail[key] = q.get(key)
+    minutes = minutes_now(now_et or datetime.now(ET))
+    if minutes < 4 * 60:
+        keys = ("overnight_price", "after_price", "bid_price", "last_price")
+    elif minutes < 9 * 60 + 30:
+        keys = ("pre_price", "overnight_price", "bid_price", "last_price")
+    elif minutes < 16 * 60:
+        keys = ("bid_price", "last_price")
+    else:
+        keys = ("after_price", "overnight_price", "bid_price", "last_price")
+    for key in keys:
         value = num(pick(q, key))
         if value > 0:
             return value
@@ -431,7 +495,7 @@ def reset_daily(state: dict, now_et: datetime) -> None:
         state["date_et"] = today
 
 
-def step_bucket(state: dict, price: float, ts: int, allow_entries: bool, trade_price: float = 0.0) -> list[dict]:
+def step_bucket(state: dict, price: float, ts: int, allow_entries: bool, trade_price: float = 0.0, trade_detail=None) -> list[dict]:
     """Advance the 10s state machine by one closed bucket. Mutates state."""
     prev = state.get("last_price")
     last_ts = int(state.get("last_bucket_ts") or 0)
@@ -470,11 +534,13 @@ def step_bucket(state: dict, price: float, ts: int, allow_entries: bool, trade_p
     if state.get("in_group"):
         if state.get("exit_requested"):
             return intents
-        avg = num(state.get("avg_cost"))
-        if avg > 0 and trade_price > 0 and trade_price <= stop_level(avg):
+        stop_px = trail_stop(state, trade_price)
+        if stop_px > 0 and trade_price <= stop_px:
             state["exit_requested"] = True
-            state["last_exit_reason"] = f"stop {STOP_LOSS_PCT:.0%} ({trade_price:.2f} vs {avg:.2f})"
-            log_event("stop_loss", {"price": trade_price, "avg_cost": avg})
+            high = num(state.get("trail_high"))
+            state["last_exit_reason"] = f"trail {STOP_LOSS_PCT:.0%} ({trade_price:.2f} vs high {high:.2f})"
+            log_event("stop_loss", {"price": trade_price, "trail_high": high, "stop": stop_px,
+                                    "avg_cost": num(state.get("avg_cost")), "quote": trade_detail or {}})
             intents.append({"action": "sell", "reason": state["last_exit_reason"]})
             return intents
         if moved == "up" and up % ADD_EVERY == 0 and int(state.get("lots") or 0) < MAX_LOTS:
@@ -544,7 +610,7 @@ def main() -> int:
             state["qty"] = qty
             if qty <= 0:
                 state.update(in_group=False, lots=0, exit_requested=False, last_exit_reason=None,
-                             avg_cost=0, up_streak=0, sell_order_id=None, sells_in_group=0)
+                             avg_cost=0, trail_high=0, up_streak=0, sell_order_id=None, sells_in_group=0)
                 save_state(state)
                 return True
         price = sell_price()
@@ -590,7 +656,7 @@ def main() -> int:
             log_event("sell_dry", {"qty": qty, "price": price, "reason": state.get("last_exit_reason")})
             state["qty"] = 0
         if (state.get("qty") or 0) <= 0:
-            state.update(in_group=False, lots=0, exit_requested=False, last_exit_reason=None, avg_cost=0, up_streak=0, sell_order_id=None, sells_in_group=0)
+            state.update(in_group=False, lots=0, exit_requested=False, last_exit_reason=None, avg_cost=0, trail_high=0, up_streak=0, sell_order_id=None, sells_in_group=0)
             save_state(state)
             return True
         return False
@@ -639,7 +705,17 @@ def main() -> int:
                 if execute:
                     cancel_working()
             save_state(state)
-        allow_entries = equity > 0 and not state.get("halted") and not past(now_et, LAST_ENTRY_HHMM)
+        allow_entries = (equity > 0 and not state.get("halted")
+                         and not past(now_et, LAST_ENTRY_HHMM) and not entries_paused(now_et))
+
+        if midday_flush_due(now_et, state):
+            state["exit_requested"] = True
+            stop_at = HALF_DAY_FLATTEN_HHMM if is_half_day(now_et) else MIDDAY_FLATTEN_HHMM
+            state["last_exit_reason"] = f"flatten {stop_at[0]:02d}:{stop_at[1]:02d}"
+            if execute:
+                cancel_working()
+            log_event("forced_exit", {"reason": state["last_exit_reason"]})
+            save_state(state)
 
         if past(now_et, FLATTEN_HHMM) and (state.get("qty") or 0) > 0 and not state.get("exit_requested"):
             state["exit_requested"] = True
@@ -673,17 +749,14 @@ def main() -> int:
             time.sleep(poll)
             continue
 
-        tp = trade_last() if (state.get("in_group") and (state.get("qty") or 0) > 0) else 0.0
-        avg_hold = num(state.get("avg_cost"))
-        if (
-            tp > 0
-            and avg_hold > 0
-            and not state.get("exit_requested")
-            and tp <= stop_level(avg_hold)
-        ):
+        tq: dict = {}
+        tp = trade_last(now_et, tq) if (state.get("in_group") and (state.get("qty") or 0) > 0) else 0.0
+        stop_px = trail_stop(state, tp)
+        if tp > 0 and stop_px > 0 and not state.get("exit_requested") and tp <= stop_px:
             state["exit_requested"] = True
-            state["last_exit_reason"] = f"stop {STOP_LOSS_PCT:.0%} ({tp:.2f} vs {avg_hold:.2f})"
-            log_event("stop_loss", {"price": tp, "avg_cost": avg_hold})
+            high = num(state.get("trail_high"))
+            state["last_exit_reason"] = f"trail {STOP_LOSS_PCT:.0%} ({tp:.2f} vs high {high:.2f})"
+            log_event("stop_loss", {"price": tp, "trail_high": high, "stop": stop_px, "quote": tq})
             save_state(state)
             if execute:
                 sell_out(now_et)
@@ -700,7 +773,7 @@ def main() -> int:
                 processed = ts
                 continue
             processed = ts
-            intents = step_bucket(state, price, ts, allow_entries, tp)
+            intents = step_bucket(state, price, ts, allow_entries, tp, tq)
             for intent in intents:
                 if intent["action"] == "sell":
                     sell_out(now_et)
@@ -710,7 +783,7 @@ def main() -> int:
                 lots = int(state.get("lots") or 0)
                 if lots >= MAX_LOTS or int(state.get("buys_today") or 0) >= MAX_BUYS_DAY:
                     continue
-                if past(now_et, LAST_ENTRY_HHMM):
+                if past(now_et, LAST_ENTRY_HHMM) or entries_paused(now_et):
                     continue
                 price_buy = buy_price()
                 if price_buy <= 0:

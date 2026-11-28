@@ -6,14 +6,15 @@ Mirrors bullish.py / bearish.py / bullishsoxl.py / bearishsoxs.py:
   60-second buckets on SPY (TQQQ, SQQQ) or SOXX (SOXL, SOXS), deadband 0.10,
   Rule A = 5 consecutive directional buckets, Rule B = 10+ opposite buckets
   immediately followed by 3 directional, adds on directional streaks 6/9/12/15,
-  5 lots x 3 groups x 15 buys per day, 1% stop below the group's average entry
-  (the only exit), no entries after 19:40 ET, flatten 19:50 ET.
+  5 lots x 3 groups x 15 buys per day, 3% trailing stop under the group's high
+  (the only exit), entries stop 15:45 ET, the whole group is sold 15:55 ET, entries
+  re-arm 16:00 ET, no entries after 19:40 ET, hard flatten 19:50 ET.
 
 Fill model (documented, not a tick-level simulation):
   * the bucket close at minute T is acted on at the open of minute T+1
   * a stop that is touched inside a minute fills at the stop, or at the open
     when the minute gaps through it
-  * the 19:50 flatten fills at the 19:50:00 price
+  * the 15:55 and 19:50 zero points fill at their minute's close
 
 Usage:
     python3 backtest.py                 # default 0.0 cents slippage
@@ -42,7 +43,7 @@ ADD_EVERY = 3
 MAX_LOTS = 5
 MAX_GROUPS = 3
 MAX_BUYS_DAY = MAX_LOTS * MAX_GROUPS
-STOP_LOSS_PCT = 0.01
+STOP_LOSS_PCT = 0.03  # 3% trail, mirrors the live runners
 MAX_BUY_PCT = 0.005
 MAX_POSITION_PCT = 0.05
 MAX_CONCURRENT = 10
@@ -52,6 +53,13 @@ SESSION_START = 4 * 60
 SESSION_END = 20 * 60
 LAST_ENTRY = 19 * 60 + 40
 FLATTEN = 19 * 60 + 50
+MIDDAY_PAUSE = 15 * 60 + 45
+MIDDAY_FLATTEN = 15 * 60 + 55
+MIDDAY_RESUME = 16 * 60
+
+
+def entry_open(m: int) -> bool:
+    return m <= LAST_ENTRY and not (MIDDAY_PAUSE <= m < MIDDAY_RESUME)
 
 RUNNERS = [
     {"key": "bullish", "name": "Bullish", "trade": "TQQQ", "signal": "SPY", "dir": "up", "lot": 10},
@@ -97,6 +105,7 @@ class Runner:
         self.lots = 0
         self.qty = 0
         self.avg = 0.0
+        self.high = 0.0
         self.entry_ts = None
         self.setup = ""
         self.stop = 0.0
@@ -170,7 +179,8 @@ class Runner:
         spent = self.avg * self.qty + price * qty
         self.qty += qty
         self.avg = round(spent / self.qty, 6) if self.qty else 0.0
-        self.stop = round(self.avg * (1 - self.stop_pct), 4)
+        self.high = max(self.high, price)
+        self.stop = round(max(self.high, self.avg) * (1 - self.stop_pct), 4)
         self.lots += 1
         self.buys_today += 1
 
@@ -198,6 +208,7 @@ class Runner:
         )
         self.qty = 0
         self.avg = 0.0
+        self.high = 0.0
         self.stop = 0.0
         self.in_group = False
         self.lots = 0
@@ -234,7 +245,7 @@ def run(
             bar = index[r.spec["trade"]].get(ts)
             setup, lots_before = r.pending_buy
             r.pending_buy = None
-            if bar is None or bar["o"] <= 0 or m > LAST_ENTRY:
+            if bar is None or bar["o"] <= 0 or not entry_open(m):
                 continue
             price = bar["o"] + slip
             qty = min(r.spec["lot"], int(equity * MAX_BUY_PCT // price)) if price > 0 else 0
@@ -270,24 +281,30 @@ def run(
                 r.setup = setup
             r.add_fill(qty, price)
 
-        # 2. the 1% stop, checked inside the minute
+        # 2. the 3% trailing stop, checked inside the minute
         for r in runners:
-            if r.qty <= 0 or r.stop <= 0:
+            if r.qty <= 0:
                 continue
             bar = index[r.spec["trade"]].get(ts)
-            if bar is None or bar["l"] > r.stop:
+            if bar is None:
+                continue
+            r.high = max(r.high or r.avg, bar["h"] or 0.0)
+            r.stop = round(max(r.high, r.avg) * (1 - r.stop_pct), 4)
+            if bar["l"] > r.stop:
                 continue
             fill = bar["o"] if bar["o"] <= r.stop else r.stop
-            r.close_group(ts, fill, f"stop 1% ({fill:.2f} vs {r.avg:.2f})")
+            r.close_group(ts, fill, f"trail {r.stop_pct:.0%} ({fill:.2f} vs high {r.high:.2f})")
 
-        # 3. the 19:50 flatten
-        if m >= FLATTEN:
+        # 3. the two zero points: the whole group at 15:55, the hard flatten at 19:50
+        midday = MIDDAY_FLATTEN <= m < MIDDAY_RESUME
+        if midday or m >= FLATTEN:
             for r in runners:
                 if r.qty > 0:
                     bar = index[r.spec["trade"]].get(ts)
                     px = bar["c"] if bar and bar["c"] > 0 else r.avg
-                    r.close_group(ts, px, "flatten 19:50")
-            continue
+                    r.close_group(ts, px, "flatten 15:55" if midday else "flatten 19:50")
+            if m >= FLATTEN:
+                continue
 
         # 4. bucket close -> state machine
         for r in runners:
@@ -314,9 +331,9 @@ def run(
                         r.close_group(ts, px, "trend break (3 quiet)")
                         continue
                 if moved == r.spec["dir"] and streak % ADD_EVERY == 0 and r.lots < MAX_LOTS:
-                    if r.buys_today < MAX_BUYS_DAY and m <= LAST_ENTRY:
+                    if r.buys_today < MAX_BUYS_DAY and entry_open(m):
                         r.pending_buy = (r.setup_label(), r.lots)
-            elif r.groups_used < MAX_GROUPS and m <= LAST_ENTRY and r.entry_signal():
+            elif r.groups_used < MAX_GROUPS and entry_open(m) and r.entry_signal():
                 r.open_group(ts)
                 if r.buys_today < MAX_BUYS_DAY:
                     r.pending_buy = (r.setup_label(), 0)
@@ -381,7 +398,7 @@ def main() -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--trades", action="store_true")
     ap.add_argument("--only", default="", help="comma-separated runner keys")
-    ap.add_argument("--stop", type=float, default=STOP_LOSS_PCT, help="stop distance (0.01 = 1%)")
+    ap.add_argument("--stop", type=float, default=STOP_LOSS_PCT, help="stop distance (0.03 = 3%)")
     ap.add_argument("--trend-exit", action="store_true", help="v1.19 exits: 1 opposite or 3 quiet buckets")
     args = ap.parse_args()
 

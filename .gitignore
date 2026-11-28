@@ -1,5 +1,7 @@
 logs/
 state/
+qca/.worker_env
+backtest/
 __pycache__/
 *.pyc
 *.log

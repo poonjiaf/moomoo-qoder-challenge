@@ -10,8 +10,9 @@ Buy TQQQ in lots of 10 shares while SPY is trending upward in premarket, RTH, an
 
 ## Signal — SPY, 60-second buckets
 
-SPY ticks (`moomoo ticker US.SPY --period BEFORE|NORMAL|AFTER`) are bucketed into
-60-second windows; each bucket's close is the newest print in the window.
+SPY 1-minute bars (`moomoo kline US.SPY --ktype 1 --extended-time 0|1`) are the
+buckets; each bucket's close is the bar's own close. Bars, not prints: on 2026-11-23 a
+62-print/s tape put the newest 750 prints inside 12 s, so no closed bucket was visible.
 
 | Setup | Definition | Role |
 |---|---|---|
@@ -38,27 +39,29 @@ Triggered by either:
 - 1 falling bucket of at least 0.10 (10 SPY cents), or
 - 3 consecutive non-up buckets (flat or falling).
 
-Exit sells the entire position at the bid with a limit price, then the group ends. Since v1.20 the only exit is a 1% stop against the group's average entry; a decline (or rise, for the bearish runners) no longer closes the group. A new group needs a fresh A or B trigger and only if fewer than 3 groups were used that day.
+Exit sells the entire position at the bid with a limit price, then the group ends. Since v2.3 the only exit is a 3% trailing stop — 3% under the highest price since the group opened, ratcheting up only, seeded from the group's average entry; a decline (or rise, for the bearish runners) no longer closes the group. A new group needs a fresh A or B trigger and only if fewer than 3 groups were used that day.
 
 ## Sessions and time stops (ET, weekdays only)
 
 | Window | Action |
 |---|---|
 | 04:00–09:30 | Premarket entries, `--session EXTENDED`, limit only |
-| 09:30–16:00 | RTH entries, `--session RTH` |
-| 16:00–19:40 | Postmarket entries, `--session EXTENDED`, limit only |
+| 09:30–15:45 | RTH entries, `--session RTH` |
+| 15:45 | Entries stop |
+| 15:55 | **First zero: the whole group is sold** |
+| 16:00–19:40 | Postmarket entries re-arm, `--session EXTENDED`, limit only |
 | 19:40 | Last entry |
-| 19:50 | Flatten everything |
+| 19:50 | **Second zero: hard flatten** |
 | 20:00 | Sim session ends; script stops |
 
-This is the only agent allowed to hold TQQQ into the postmarket. It still must be flat by 19:50 ET and must never carry overnight. If the process stops while a position exists, `--execute` adopts the position on restart and manages it under the same exit rule.
+This is the only agent allowed to trade TQQQ into the postmarket. The group is sold out at 15:55 ET (first zero), may re-open after 16:00, and is flattened again at the 19:50 ET hard zero; it never carries overnight. If the process stops while a position exists, `--execute` adopts the position on restart and manages it under the same exit rule.
 
 ## Pre-trade gates (all enforced in code)
 
 - Account `5829806`, market `US`, symbol `US.TQQQ`.
 - Date inside 2026-11-17 → 2026-11-28 SGT, weekday, 04:00–20:00 ET.
 - `state/risk_state.json`: no pause/liquidate latch.
-- Day P&L above -2% of equity: funds P&L plus a persisted day-start equity anchor, checked every 60 s; breach latches `halted` for the day, cancels working TQQQ orders, and flattens.
+- Day P&L above -15% of equity: funds P&L plus a persisted day-start equity anchor, checked every 60 s; breach latches `halted` for the day, cancels working TQQQ orders, and flattens.
 - Equity readable and > 0; each buy ≤ 0.5% of equity and total position ≤ 5%.
 - Lots < 5, groups/day < 3, buys/day < 15, not past 19:40 ET.
 - Limit price at the current ask (buy) or bid (sell); no market orders.

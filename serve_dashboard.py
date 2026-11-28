@@ -132,42 +132,285 @@ def guard_pid(pids: dict[str, int]) -> int | None:
         return None
 
 
-OPT_ROWS = [
-    ("SPY", "spy0dte", "SPY 0DTE (OTBear / OTBull)", "±10 SPX pt vs 09:30 open"),
-    ("QQQ", "qqq0dte", "QQQ 0DTE (OTBear / OTBull)", "±$1.00 vs 09:30 open"),
+OPT_VIEWS = [
+    {
+        "root": "SPXW",
+        "key": "spxw0dte_dropdrop",
+        "owner": "dropdrop",
+        "name": "SPXW 0DTE — DropDrop",
+        "trade": "SPXW 0DTE call vertical, 15 points wide",
+        "signal": "SPXW ATM straddle deceleration 15:01–15:41 ET",
+        "hold": "stop at credit + 6.00 points, otherwise cash settlement at 16:00 ET",
+        "flatten": "none — SPXW cash-settles at 16:00 ET",
+    },
+    {
+        "root": "SPY",
+        "key": "spy0dte_dairy",
+        "owner": "dairy",
+        "name": "SPY 0DTE — Dairy",
+        "trade": "SPY 0DTE options",
+        "signal": "fade vs the 09:31 forward at 14:59 / 15:14 / 15:29 ET",
+        "hold": "held to the 15:50 ET exit; no stop and no target",
+    },
+    {
+        "root": "SPXW",
+        "key": "spxw0dte_flipflop",
+        "owner": "flipflop",
+        "manual": True,
+        "runner": "no runner — both samples taken by hand at 09:01/09:31",
+        "events": "flipflop_events.jsonl",
+        "lock": "flipflop",
+        "name": "SPXW 0DTE — Flipflop",
+        "trade": "SPXW 0DTE strangle, 1 contract per leg",
+        "signal": "SPXW ATM straddle change 09:31 vs 09:01 ET (Flippy mirror)",
+        "hold": "held to the stop at fill − 0.35, otherwise the 15:50 ET exit",
+    },
+    {
+        "root": "SPY",
+        "key": "spy0dte_otbearspy",
+        "owner": "otbearspy",
+        "process": "otspread",
+        "runner": "otspread.py --execute",
+        "events": "otspread_events.jsonl",
+        "lock": "otspread",
+        "name": "SPY 0DTE — OTBearSPY",
+        "trade": "SPY 0DTE call credit spread",
+        "signal": "spot >$1.00 under the open and under the 12:00–13:30 high",
+        "hold": "held to the 15:50 ET exit; no stop and no target",
+    },
+    {
+        "root": "SPY",
+        "key": "spy0dte_otbullspy",
+        "owner": "otbullspy",
+        "process": "otspread",
+        "runner": "otspread.py --execute",
+        "events": "otspread_events.jsonl",
+        "lock": "otspread",
+        "name": "SPY 0DTE — OTBullSPY",
+        "trade": "SPY 0DTE put credit spread",
+        "signal": "spot >$1.00 over the open and over the 12:00–13:30 low",
+        "hold": "held to the 15:50 ET exit; no stop and no target",
+    },
+    {
+        "root": "QQQ",
+        "key": "qqq0dte_otbearqqq",
+        "owner": "otbearqqq",
+        "process": "otspread",
+        "runner": "otspread.py --execute",
+        "events": "otspread_events.jsonl",
+        "lock": "otspread",
+        "name": "QQQ 0DTE — OTBearQQQ",
+        "trade": "QQQ 0DTE call credit spread",
+        "signal": "spot >$1.00 under the open and under the 12:00–13:30 high",
+        "hold": "held to the 15:50 ET exit; no stop and no target",
+    },
+    {
+        "root": "QQQ",
+        "key": "qqq0dte_otbullqqq",
+        "owner": "otbullqqq",
+        "process": "otspread",
+        "runner": "otspread.py --execute",
+        "events": "otspread_events.jsonl",
+        "lock": "otspread",
+        "name": "QQQ 0DTE — OTBullQQQ",
+        "trade": "QQQ 0DTE put credit spread",
+        "signal": "spot >$1.00 over the open and over the 12:00–13:30 low",
+        "hold": "held to the 15:50 ET exit; no stop and no target",
+    },
 ]
 
+OTSPREAD_BOOKS = (("otbearspy", "OTBearSPY"), ("otbullspy", "OTBullSPY"),
+                  ("otbearqqq", "OTBearQQQ"), ("otbullqqq", "OTBullQQQ"))
 
-def option_row(pids: dict[str, int], spec: tuple) -> dict:
-    """One Agent-monitor row for a single underlying's 0DTE credit spread."""
-    root, key, label, signal = spec
-    legs, error = option_legs()
-    running = guard_pid(pids) is not None
-    event = last_event(STATE / "option_flatten_events.jsonl")
+DAIRY_VARIANTS = (("v1", "14:59"), ("v2", "15:14"), ("v3", "15:29"))
+
+
+def read_json(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def day_stop_state(equity: float, et_date: str) -> dict:
+    """Distance to the -15% daily stop, measured from the anchor the agents gate on."""
+    rec = read_json(STATE / "option_day_start.json")
+    anchor = _num(rec.get("equity")) if rec.get("date") == et_date else 0.0
+    if anchor <= 0:
+        # the option gate only seeds on a first entry attempt; the runners seed at their first tick
+        for key, *_rest in AGENTS:
+            st = read_json(STATE / f"{key}_state.json")
+            if st.get("date_et") == et_date:
+                anchor = _num(st.get("day_start_equity"))
+                if anchor > 0:
+                    break
+    out = {"pct": round(DAILY_LOSS_PCT * 100, 1), "anchor": None, "used_pct": None, "buffer": None}
+    if anchor <= 0 or equity <= 0:
+        return out
+    out["anchor"] = round(anchor, 2)
+    out["used_pct"] = round((1 - equity / anchor) * 100, 2)
+    out["buffer"] = round(equity - anchor * (1 - DAILY_LOSS_PCT), 2)
+    return out
+
+
+def bare_symbol(symbol) -> str:
+    return str(symbol or "").upper().split(".")[-1]
+
+
+def option_owners() -> dict[str, dict]:
+    """Attribute SPY 0DTE legs to the agent whose own state file claims them."""
+    owners = {
+        "dropdrop": {"codes": set(), "status": "flat", "detail": "no trade today", "lock": "dropdrop"},
+        "dairy": {"codes": set(), "status": "flat", "detail": "", "lock": "dairy"},
+    }
+    dropdrop = read_json(STATE / "dropdrop_state.json")
+    trade = dropdrop.get("trade") or {}
+    if str(trade.get("status", "")).startswith(("open", "simulated_open")):
+        kind = "debit" if trade.get("fomc") else "credit"
+        owners["dropdrop"].update(
+            codes={bare_symbol(trade.get("short")), bare_symbol(trade.get("long"))} - {""},
+            status="in position",
+            detail=(f"SPXW {trade.get('short_strike', '?')}/{trade.get('long_strike', '?')} call vertical"
+                    f" · {kind} {trade.get('credit', trade.get('debit', '—'))}"
+                    + (" · FOMC" if trade.get("fomc") else "")),
+        )
+    elif dropdrop.get("halted"):
+        owners["dropdrop"].update(status="halted", detail=str(dropdrop["halted"]))
+    elif trade:
+        owners["dropdrop"].update(
+            status=str(trade.get("status") or "done"),
+            detail=f"last trade {trade.get('status')} · {trade.get('reason') or ''}".rstrip(" ·"),
+        )
+
+    today = datetime.now(ET).strftime("%Y-%m-%d")
+    parts = []
+    open_variant = False
+    for key, label in DAIRY_VARIANTS:
+        variant = read_json(STATE / "dairy" / today / f"{key}.json")
+        status = str(variant.get("status") or "none")
+        if status in ("long_only", "open"):
+            open_variant = True
+            owners["dairy"]["codes"] |= {
+                bare_symbol(variant.get("short_code")),
+                bare_symbol(variant.get("long_code")),
+            } - {""}
+        if status == "not_flat":
+            owners["dairy"]["status"] = "halted"
+        parts.append(f"{key} {label} {status}")
+    owners["dairy"]["detail"] = " · ".join(parts)
+    if open_variant:
+        owners["dairy"]["status"] = "in position"
+
+    # Flipflop buys a long strangle, so it never touches the short pool.
+    ff_state = read_json(STATE / "flipflop_state.json")
+    ff_trade = ff_state.get("trade") or {}
+    ff_entry = {"codes": set(), "status": "flat", "detail": "no trade today", "lock": "flipflop"}
+    if ff_state.get("date_et") == today and ff_trade:
+        ff_status = str(ff_trade.get("status") or "")
+        put = parse_option(ff_trade.get("put")) or {}
+        call = parse_option(ff_trade.get("call")) or {}
+        legs_text = f"{put.get('strike', '?'):g}P / {call.get('strike', '?'):g}C" \
+            if put and call else "?"
+        test_tag = "test " if ff_trade.get("test") else ""
+        if ff_status in ("open", "long_only", "simulated_open"):
+            contracts = _num(ff_trade.get("contracts"), 1) or 1
+            premium = _num((ff_trade.get("result") or {}).get("premium_in"))
+            ff_entry.update(
+                codes={bare_symbol(ff_trade.get("put")), bare_symbol(ff_trade.get("call"))} - {""},
+                status="in position",
+                detail=f"{legs_text} · {contracts:g} lot · debit {premium / 100.0 / contracts:.2f}",
+            )
+        elif ff_status:
+            result = ff_trade.get("result") or {}
+            ff_entry.update(
+                status=ff_status,
+                detail=f"{test_tag}trade {ff_status}"
+                       + (f" · P&L {_num(result.get('pnl')):+.2f}" if result.get("pnl") is not None else "")
+                       + (f" · flat {result['flat_at']}" if result.get("flat_at") else ""),
+            )
+    owners["flipflop"] = ff_entry
+
+    # The four open-rejection spreads share one runner but keep separate state.
+    for playbook, label in OTSPREAD_BOOKS:
+        state = read_json(STATE / "otspread" / today / f"{playbook}.json")
+        entry = {"codes": set(), "status": "flat", "detail": "no state today", "lock": "otspread"}
+        status = str(state.get("status") or "none")
+        if status in ("open", "long_only"):
+            entry.update(
+                codes={bare_symbol(state.get("short_code")), bare_symbol(state.get("long_code"))} - {""},
+                status="in position",
+                detail=f"{state.get('short_strike', '?')}/{state.get('long_strike', '?')}"
+                       f" · credit {state.get('credit', '—')} · {state.get('contracts', '?')} lots",
+            )
+        elif status == "not_flat":
+            entry.update(status="halted", detail="close incomplete — the guard is the backstop")
+        elif state:
+            entry.update(status=status,
+                         detail=f"{label} {status}"
+                                + (f" · {state['detail']}" if state.get("detail") else ""))
+        owners[playbook] = entry
+    return owners
+
+
+def event_stamp(event: dict) -> tuple[str | None, str | None]:
+    for key, zone in (("ts_sgt", "SGT"), ("ts_et", "ET"), ("ts", None)):
+        value = event.get(key)
+        if value:
+            text = str(value)
+            return text, text[11:19] + (f" {zone}" if zone else "")
+    return None, None
+
+
+def option_row(pids: dict[str, int], view: dict, legs: list[dict], error: str | None,
+               owners: dict[str, dict], codes: set[str] | None = None) -> dict:
+    """One Agent-monitor row for an option position, attributed to its owning agent."""
+    root = view["root"]
+    owner_key = view.get("owner")
+    owner = owners.get(owner_key) if owner_key else None
+    mine = codes if codes is not None else (owner["codes"] if owner else None)
     parsed = []
     for leg in legs:
         info = parse_option(leg["symbol"])
-        if info and info["root"] == root:
-            parsed.append({**info, **leg})
+        if not info or info["root"] != root:
+            continue
+        if mine is not None and bare_symbol(leg["symbol"]) not in mine:
+            continue
+        parsed.append({**info, **leg})
+    guard = guard_pid(pids)
+    process = view.get("process") or owner_key
+    runner = alive(pids.get(process)) if process else False
+    lock_owner = view.get("lock") or owner_key
+    lock_held = bool(lock_owner) and (STATE / f"option_close_{lock_owner}.lock").exists()
+    events_file = view.get("events") or (f"{owner_key}_events.jsonl" if owner_key else "option_flatten_events.jsonl")
+    event = last_event(STATE / events_file)
+    stamp, stamp_text = event_stamp(event)
+    running = runner if owner_key else (guard is not None)
     row = {
-        "key": key,
+        "key": view["key"],
         "kind": "options",
-        "name": label,
-        "trade": f"{root} options",
-        "signal": signal,
+        "name": view["name"],
+        "owner": owner_key,
+        "owner_detail": owner["detail"] if owner else None,
+        "runner": view.get("runner") or (f"{owner_key}.py --execute" if owner_key else None),
+        "trade": view["trade"],
+        "signal": view["signal"],
         "status": "offline",
         "running": running,
-        "halted": None,
+        "runner_running": runner,
+        "guard_running": guard is not None,
+        "halted": owner.get("status") == "halted" if owner else None,
         "in_group": bool(parsed),
         "last_event": event.get("event"),
-        "last_event_ts": event.get("ts"),
-        "last_event_time": None,
-        "flatten": "15:50 ET" if running else "15:50 ET — guard not running",
+        "last_event_ts": stamp,
+        "last_event_time": stamp_text,
+        "flatten": view.get("flatten") or (
+            "15:50 ET"
+            + ("" if guard else " — guard not running")
+            + (" · own close running" if lock_held else "")
+        ),
         "tracking": None,
         "payload": error,
     }
-    if event.get("ts"):
-        row["last_event_time"] = str(event["ts"])[11:19] + " ET"
 
     if parsed:
         expiries = list(dict.fromkeys(p["expiry"] for p in parsed))
@@ -192,7 +435,9 @@ def option_row(pids: dict[str, int], spec: tuple) -> dict:
                 contracts = min(abs(shorts[0]["qty"]), abs(longs[0]["qty"]))
                 group_credit = -sum(p["cost"] * p["qty"] for p in group)
                 per_contract = group_credit / contracts if contracts else 0.0
-                leg_loss = (width - per_contract) * 100.0 * contracts
+                # A debit vertical's whole risk is its debit; only a credit
+                # vertical risks the width less the credit.
+                leg_loss = ((width - per_contract) if per_contract > 0 else -per_contract) * 100.0 * contracts
                 max_loss = leg_loss if max_loss is None else max_loss + leg_loss
         row.update(
             {
@@ -203,14 +448,23 @@ def option_row(pids: dict[str, int], spec: tuple) -> dict:
                 "net_credit": round(net_credit, 2),
                 "max_loss": round(max_loss, 2) if max_loss is not None else None,
                 "pnl": round(pnl, 2) if pnl is not None else None,
-                "tracking": "held to the expiry-day flatten; no stop, no roll",
+                "tracking": view.get("hold", "held to the expiry-day flatten; no stop, no roll"),
             }
         )
+    elif owner and owner["status"] == "halted":
+        row["status"] = "halted"
+        row["tracking"] = owner["detail"]
+    elif view.get("manual"):
+        # no process by design; "offline" would imply a dead runner, so report its own state
+        row["status"] = owner["status"] if owner else "manual"
+        row["tracking"] = owner["detail"] if owner else None
     elif running:
         row["status"] = "watching"
-        row["tracking"] = "flat — guard armed, watching for an expiry-day position"
+        row["tracking"] = "flat — " + (owner["detail"] if owner else "guard armed, watching for an expiry-day position")
     else:
-        row["tracking"] = row["payload"] or f"no {root} legs and no flatten guard running"
+        row["tracking"] = owner["detail"] if owner else (
+            row["payload"] or f"no {root} legs and no flatten guard running"
+        )
     return row
 
 
@@ -279,7 +533,8 @@ TRACK = {
 RULE_A = 5
 RULE_B_PRECURSOR = 10
 RULE_B_TRIGGER = 3
-STOP_LOSS_PCT = 0.01
+STOP_LOSS_PCT = 0.03  # mirrors the runners; shown in the Agent monitor
+DAILY_LOSS_PCT = 0.15  # mirrors the runners; shown in the guardrail card
 
 
 def tracking_text(key: str, state: dict) -> str:
@@ -290,8 +545,10 @@ def tracking_text(key: str, state: dict) -> str:
     qty = int(state.get("qty") or 0)
     if qty:
         avg = _num(state.get("avg_cost"))
-        stop = f"{avg * (1 - STOP_LOSS_PCT):.2f}" if avg > 0 else "—"
-        return f"holding {qty} @ {avg:.2f} — stop {int(STOP_LOSS_PCT * 100)}% at {stop}"
+        high = _num(state.get("trail_high")) or avg
+        stop = f"{high * (1 - STOP_LOSS_PCT):.2f}" if high > 0 else "—"
+        return (f"holding {qty} @ {avg:.2f} — trail {int(STOP_LOSS_PCT * 100)}% "
+                f"at {stop} (high {high:.2f})")
     streak_key = "up_streak" if direction == "rise" else "down_streak"
     run_key = "last_down_run" if direction == "rise" else "last_up_run"
     current = int(state.get(streak_key) or 0)
@@ -345,8 +602,36 @@ def agent_rows(pids: dict[str, int], broker_qty: dict[str, float] | None = None)
                 "last_event_time": (str(event["ts_sgt"])[11:19] + " SGT") if event.get("ts_sgt") else None,
             }
         )
-    for spec in OPT_ROWS:
-        rows.append(option_row(pids, spec))
+    legs, opt_error = option_legs()
+    owners = option_owners()
+    for view in OPT_VIEWS:
+        rows.append(option_row(pids, view, legs, opt_error, owners))
+    claimed = set().union(*(owner["codes"] for owner in owners.values()))
+    for root in ("SPY", "QQQ", "SPXW"):
+        stray = {
+            bare_symbol(leg["symbol"])
+            for leg in legs
+            if (parse_option(leg["symbol"]) or {}).get("root") == root
+            and bare_symbol(leg["symbol"]) not in claimed
+        }
+        if stray:
+            rows.append(
+                option_row(
+                    pids,
+                    {
+                        "root": root,
+                        "key": f"{root.lower()}0dte_unattributed",
+                        "owner": None,
+                        "name": f"{root} 0DTE — unattributed",
+                        "trade": f"{root} 0DTE options",
+                        "signal": "no agent state claims these legs",
+                    },
+                    legs,
+                    opt_error,
+                    owners,
+                    codes=stray,
+                )
+            )
     return rows
 
 
@@ -454,7 +739,10 @@ def assemble(mon: dict) -> dict:
         "history": history,
         "session": mon.get("session") or local_session(et_time),
         "window": mon.get("window") or local_window(),
-        "limits": {"slots": 10, "gross_pct": 38, "per_position_pct": 5, "per_buy_pct": 0.5, "stop_loss_pct": 1},
+        "limits": {"slots": 10, "gross_pct": 38, "per_position_pct": 5, "per_buy_pct": 0.5,
+                   "stop_loss_pct": round(STOP_LOSS_PCT * 100, 1),
+                   "daily_loss_pct": round(DAILY_LOSS_PCT * 100, 1)},
+        "day_stop": day_stop_state(equity, et_date),
     }
 
 
@@ -478,7 +766,11 @@ def load_last_good(reason: str) -> dict:
             "guardrails": {"pass": None, "breaches": []},
             "session": local_session(datetime.now(ET)),
             "window": local_window(),
-            "limits": {"slots": 10, "gross_pct": 38, "per_position_pct": 5, "per_buy_pct": 0.5, "stop_loss_pct": 1},
+            "limits": {"slots": 10, "gross_pct": 38, "per_position_pct": 5, "per_buy_pct": 0.5,
+                   "stop_loss_pct": round(STOP_LOSS_PCT * 100, 1),
+                   "daily_loss_pct": round(DAILY_LOSS_PCT * 100, 1)},
+            "day_stop": {"pct": round(DAILY_LOSS_PCT * 100, 1), "anchor": None,
+                         "used_pct": None, "buffer": None},
             "history": [],
         }
     snap["stale"] = True

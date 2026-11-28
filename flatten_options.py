@@ -5,6 +5,10 @@ Closes every option position on account 5829806 at 15:50 ET, ten minutes before
 the 16:00 ET close, and keeps retrying with progressively more aggressive limit
 prices until the account is flat or the stop clock runs out.
 
+SPXW legs are the one exception: the root is cash-settled, so it cannot be
+assigned as shares, and DropDrop holds its SPXW 0DTE vertical to the settlement
+by rule. Those legs and their working orders are left alone and logged.
+
     python3 flatten_options.py --status      # read-only: what is open, when it fires
     python3 flatten_options.py               # dry-run: wait for 15:50 ET, then report only
     python3 flatten_options.py --execute     # wait for 15:50 ET, then flatten
@@ -40,6 +44,9 @@ SGT = ZoneInfo("Asia/Singapore")
 BASE_DIR = Path(__file__).resolve().parent
 LOG_DIR = BASE_DIR / "logs"
 EVENTS_PATH = BASE_DIR / "state" / "option_flatten_events.jsonl"
+LOCK_GLOB = "option_close_*.lock"
+LOCK_WAIT_S = 120    # yield to an option agent's own 15:50 close; then flatten what is left
+LOCK_STALE_S = 180
 
 OPTION_RE = re.compile(r"^[A-Z][A-Z.]*\d{6}[CP]\d+$")
 
@@ -81,6 +88,16 @@ def full(symbol) -> str:
 
 def is_option(symbol) -> bool:
     return bool(OPTION_RE.match(bare(symbol)))
+
+
+def cash_settled(symbol) -> bool:
+    """SPXW is cash-settled at 16:00 ET, so it is never assigned as shares.
+
+    DropDrop holds its SPXW 0DTE vertical to the settlement by rule, so this
+    guard leaves those legs (and their working orders) alone; closing them at
+    15:50 would break that rule for no assignment benefit.
+    """
+    return bare(symbol).startswith("SPXW")
 
 
 def log(event: str, payload: dict) -> None:
@@ -144,6 +161,8 @@ def quote(code: str) -> dict:
 def cancel_working() -> int:
     canceled = 0
     for o in working_option_orders():
+        if cash_settled(o.get("symbol")):
+            continue
         order_id = o.get("order_id")
         try:
             cli_json(["sim", "order", "cancel", str(order_id), "--account", ACCOUNT, "--market", MARKET])
@@ -221,10 +240,46 @@ def wait_until(target: dtime) -> None:
         time.sleep(max(1.0, min(30.0, remaining)))
 
 
+def closer_active() -> list[str]:
+    """Lock files held by an option agent that is closing its own legs right now."""
+    now = time.time()
+    fresh = []
+    for path in sorted((BASE_DIR / "state").glob(LOCK_GLOB)):
+        try:
+            if now - path.stat().st_mtime <= LOCK_STALE_S:
+                fresh.append(path.name)
+        except OSError:
+            continue
+    return fresh
+
+
+def wait_for_closers() -> None:
+    """Two processes flattening the same legs would oversell them; let the agent go first."""
+    active = closer_active()
+    if not active:
+        return
+    log("closer_lock_seen", {"locks": active, "wait_s": LOCK_WAIT_S})
+    deadline = time.time() + LOCK_WAIT_S
+    while time.time() < deadline:
+        active = closer_active()
+        if not active:
+            log("closer_lock_released", {"positions": summarise(option_positions())})
+            return
+        time.sleep(min(1.0, max(0.1, deadline - time.time())))
+    log("closer_lock_timeout", {"locks": closer_active(), "positions": summarise(option_positions())})
+
+
+def split_settling(positions: list[dict]) -> tuple[list[dict], list[dict]]:
+    closing = [p for p in positions if not cash_settled(p["symbol"])]
+    settling = [p for p in positions if cash_settled(p["symbol"])]
+    return closing, settling
+
+
 def flatten(execute: bool) -> int:
     if not execute:
-        positions = option_positions()
-        log("dry_run", {"open": summarise(positions), "detail": positions})
+        closing, settling = split_settling(option_positions())
+        log("dry_run", {"open": summarise(closing), "detail": closing,
+                        "cash_settled": summarise(settling)})
         if working_option_orders():
             log("dry_run_working_orders", {"count": len(working_option_orders())})
         return 0
@@ -234,7 +289,11 @@ def flatten(execute: bool) -> int:
         if now.time() >= STOP:
             log("stop_clock", {"time": now.isoformat(timespec="seconds")})
             break
-        positions = option_positions()
+        closing, settling = split_settling(option_positions())
+        if settling:
+            log("cash_settled_left_alone", {"legs": summarise(settling),
+                                            "detail": "SPXW settles at 16:00 ET; no assignment risk"})
+        positions = closing
         if not positions:
             log("flat", {"attempt": attempt})
             return 0
@@ -246,10 +305,14 @@ def flatten(execute: bool) -> int:
                 log("close_failed", {"symbol": position["symbol"], "error": str(exc)})
         time.sleep(POLL_S)
 
-    positions = option_positions()
-    if positions:
-        log("NOT_FLAT", {"open": summarise(positions), "detail": positions})
+    closing, settling = split_settling(option_positions())
+    if closing:
+        log("NOT_FLAT", {"open": summarise(closing), "detail": closing})
         return 1
+    if settling:
+        log("flat_settling", {"cash_settled": summarise(settling),
+                              "detail": "left for the 16:00 ET cash settlement"})
+        return 0
     log("flat", {"attempt": PASSES})
     return 0
 
@@ -277,7 +340,8 @@ def main() -> int:
         print(f"flatten at   {FLATTEN:%H:%M} ET")
         print(f"option pos   {summarise(positions)}")
         for p in positions:
-            print(f"  {p['symbol']:<24} qty {p['qty']:+.0f}  cost {p['cost']:.2f}  last {p['last']:.2f}")
+            note = "  cash-settled 16:00 ET — not flattened" if cash_settled(p["symbol"]) else ""
+            print(f"  {p['symbol']:<24} qty {p['qty']:+.0f}  cost {p['cost']:.2f}  last {p['last']:.2f}{note}")
         for o in working_option_orders():
             print(f"  working order {o.get('order_id')} {o.get('symbol')} {o.get('side')} {o.get('qty')}")
         return 0
@@ -289,6 +353,7 @@ def main() -> int:
             log("weekend", {})
             return 0
         log("firing", {"time": datetime.now(ET).isoformat(timespec="seconds")})
+        wait_for_closers()
 
     return flatten(args.execute)
 

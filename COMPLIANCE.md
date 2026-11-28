@@ -26,7 +26,7 @@ Status legend: **PASS** = done and verified; **PARTIAL** = done but one dependen
 
 - Account allowlist: 5829806 only; no live, no other paper accounts, no crypto.
 - Trading window: 2026-11-17 → 2026-11-28 23:59 SGT; no new orders after the close.
-- Position cap 5% of equity; per-buy cap 0.5% of equity (5 buys ≤ 2.5%); max 10 concurrent; 38% gross exposure cap; 1% stop per group (the only exit); max 3 entries/session for the execution agent; -2% daily loss stop. Enforced in code as `MAX_BUY_PCT` with qty = min(lot, 0.5% × equity / price).
+- Position cap 5% of equity; per-buy cap 0.5% of equity (5 buys ≤ 2.5%); max 10 concurrent; 38% gross exposure cap; 3% trailing stop per group (the only exit); max 3 entries/session for the execution agent; -15% daily loss stop (also enforced on the option agents by `option_book.day_loss_blocked()`), kept inside the -20% pause latch because drawdown ≥ the day's loss. Enforced in code as `MAX_BUY_PCT` with qty = min(lot, 0.5% × equity / price).
 - Four autonomous trend runners (Bullish TQQQ, Bearish SQQQ, BullishSOXL SOXL, BearishSOXS SOXS) share the 10-slot cap and the 38% gross-exposure gate; a position beyond either limit is refused.
 - The 10-slot cap (`MAX_CONCURRENT`) and the 38% gross-exposure gate (`MAX_GROSS_PCT`) are checked account-wide before every buy in all four runners, so the live agents cannot exceed either between them; a failed position read blocks the entry rather than guessing.
 - Bullish exception: up to 15 TQQQ buys/day (3 groups × 5 buys, 10 shares max each), entries stop 19:40 ET, flat 19:50 ET, still no overnight and still under the 5% cap (5 buys ≈ 2.4%).
@@ -36,7 +36,9 @@ Status legend: **PASS** = done and verified; **PARTIAL** = done but one dependen
 - PGP cron jobs are scoped: the 09:25 ET check cancels only orders whose text contains "PGP", and the 04:06 ET entry run refuses TQQQ/SQQQ/SOXL/SOXS, which belong to the trend agents.
 - Drawdown guard (`risk_guard.py`): peak-to-trough -20% pauses all new entries and cancels working buys; -40% cancels everything and liquidates all positions. State is latched in `state/risk_state.json`; `monitor.py` and `premarket.py` both refuse entries while paused or liquidated.
 - Extended-hours orders must be limit orders; intraday positions flat by 15:55 ET.
-- Stop: each trend group exits at 1% below its average entry. Since v1.20 this is the only exit — the trend-break exits are removed.
+- Option agents: Dairy and OTSpread buy every spread back at 15:50 ET; DropDrop's SPXW 0DTE vertical is **cash-settled**, so it is held to the 16:00 ET settlement with no assignment risk and `flatten_options.py` skips SPXW legs and orders by design (guardrail 12 SPXW exception).
+- DropDrop sizes at 1 contract: max loss 15.00 points (US$1,500, 1.5% of equity), stop 6.00 points (US$600); the FOMC debit variant risks at most 40.00 points (US$4,000, 4%) — all inside the SPX 8% position ceiling.
+- Stop: each trend group exits 3% below the highest price reached since the group opened (a 3% trailing stop seeded from the average entry). Since v1.20 this is the only exit — the trend-break exits are removed; v1.40 widened 1% to 3%, v1.41 widened 3% to 5%, and v1.43 brought it back to 3%.
 - Order budget: ≤200 orders/day account-wide; extended-hours sessions follow the published premarket (17:00–22:30 SGT) and after-hours (05:00–09:00 SGT) windows.
 - Liquidity buffer: cash stays at or above 60% of equity; no Reset Card, ever.
 - `monitor.py` exits non-zero on any guardrail breach and never writes to the account.
@@ -44,7 +46,7 @@ Status legend: **PASS** = done and verified; **PARTIAL** = done but one dependen
 ## Known platform limits
 
 - Sim order sessions: `RTH`, `EXTENDED` only (no overnight).
-- SPX is an index: no shares; SPX/SPXW options only, with their own session schedule.
+- SPX is an index: no shares; SPX/SPXW options only, with their own session schedule. Only **PM-settled SPXW** is eligible 0DTE — the SPX monthly is AM-settled on the opening print (guardrail 10).
 - Daily-expiry options: SPY, QQQ, SPX/SPXW only. TQQQ/SQQQ/SOXL/SOXS/SOXX are Friday-only.
 - Forward sessions cannot be created until an Identity exists (API not exposed in this MCP).
 - Qoder Cloud Agents can run the moomoo CLI: tested 2026-11-17 in env `env_00vr8p6kysverboxlbwf` — the Linux installer fetched `moomoo` v0.5.0 (linux/amd64) into `~/.moomoo/bin`, `moomoo check` reached `https://webapi.moomoo.com` in 98 ms, and `auth login --no-browser` printed an authorize URL with a `127.0.0.1:18888/callback` redirect and accepts the callback URL pasted back. Headless authorization is therefore possible, but the OAuth token would live in the cloud sandbox and the account has `trade:write` scope — a deliberate risk decision.

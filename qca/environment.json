@@ -1,45 +1,100 @@
 {
-  "purpose": "Qoder Cloud Agents environment for the Moomoo x Qoder paper-trading challenge",
+  "purpose": "Qoder Cloud Agents execution path for the Moomoo x Qoder paper-trading challenge",
   "account": "5829806",
   "trading": "paper only (moomoo sim); no live orders, no crypto",
-  "delivery": {
-    "method": "session resource",
-    "detail": "The session mounts the owner's repository as a github_repository resource at /data/workspace/challenge with an authorization_token supplied per session and never stored here. The environment setup_script carries no project code.",
-    "why": "An environment setup_script that piped a remote installer or unpacked a compressed payload was refused by the auto-mode safety classifier on 2026-11-18, and 160 KB of runner code exceeds the 64 KiB setup_script cap."
-  },
-  "environment": {
-    "type": "cloud",
-    "packages": {
-      "apt": ["procps", "xz-utils", "jq", "ca-certificates"]
+  "active_path": {
+    "method": "self_hosted environment + local worker",
+    "why": "A managed cloud sandbox pauses ~30 s after the last tool call and loses every process on resume, so a device-code login and the six detached runners cannot survive there. A self_hosted environment keeps the model in the cloud and moves only tool execution to this Mac, where the moomoo OAuth token already lives.",
+    "environment": {
+      "id": "env_00vvbpw4tgp35qqra56e",
+      "name": "moomoo-challenge-workstation",
+      "config": {
+        "type": "self_hosted"
+      }
     },
-    "setup_script": null
+    "agent": {
+      "id": "agent_00vvbvp30oikg933dssx",
+      "name": "Moomoo Workstation Operator",
+      "tools": [
+        "Bash"
+      ],
+      "bash_permission": "always_allow (the worker enforces scope independently of the model)"
+    },
+    "worker": {
+      "path": "qca/worker.py",
+      "start": "bash qca/start_worker.sh (launches qca/supervise.py, which restarts the worker on exit)",
+      "supervision": "qca/supervise.py: restart with 10 s backoff after a run of 60 s or more, 30 s after a shorter one; safe because the dedupe record is written before a command runs",
+      "resilience": "api() retries socket.timeout/OSError/HTTPException; main() catches any unexpected exception around poll/sweep/serve so a single bad response cannot end the process (a bare socket.timeout did kill it once at 2026-11-18 09:12 ET)",
+      "audit": "qca/audit.py every 180 s as a seventh process: replays (tool-use id executed twice), stale/suppressed/blocked, processes, workers_polling from the queue, runner freshness, orders per runner, positions, alerts -> state/session_audit.jsonl; --summary prints the verdict",
+      "credentials": "QODER_ACCESS_TOKEN (PAT) from the environment or qca/.worker_env, chmod 600, never printed or committed",
+      "lease": "GET /environments/{id}/work/poll -> ack -> heartbeat (ttl 60 s, every 15 s) -> stop (graceful, then confirm)",
+      "fallback": "every 30 s the worker also sweeps sessions on this environment for unanswered agent.tool_use events, so a session is served even when no work item is dispatched",
+      "executes": "Bash tool calls only; runs /bin/bash -lc in the project root with a wrapper that appends --source skill to every moomoo call",
+      "returns": "user.tool_result {tool_use_id, content, is_error}",
+      "idempotency": "state/qca_worker_dedupe.json records every tool_use id, written BEFORE the command runs (write-ahead) and re-read on every check, so a restart or a lost result can never re-run a command or re-place an order; results are returned as user.tool_result but stored as agent.tool_result, so both spellings are matched when deciding whether a call is already answered",
+      "policy": "denies real-trading verbs (moomoo order / account funds / position / crypto), auth login/logout, token files, sudo, rm -rf /, launchctl, and any account id other than 5829806",
+      "log": "logs/worker.log (JSONL), logs/worker.out",
+      "status": "armed 2026-11-18 21:28 SGT",
+      "verified": {
+        "session": "sess_00vvejwiocn40pufijxh",
+        "work_item": "work_00vvejwlxpvcxaf0u1h8",
+        "tool_use": "evt_00vvejyzvri80zsvmxen",
+        "command": "echo qca-live-ok && hostname && pwd",
+        "result": "exit 0, hostname Davids-MacBook.local, cwd the project root",
+        "note": "the cloud agent read back this Mac's hostname and path, so execution provably happened here"
+      }
+    },
+    "not_yet_moved": "superseded 2026-11-18 21:49 SGT: the four trend runners are now started from a QCA session (see cutover below)",
+    "cutover": {
+      "at": "2026-11-18 21:49 SGT (08:48 ET premarket)",
+      "preconditions": "book flat (stocks and options qty 0), risk_guard NORMAL at US$100,142.97 / 0.00% drawdown, all runner state files in_group=false lots=0 halted=null",
+      "stopped": "Mac launcher pids 49325/49327/49329/49331 (SIGTERM); Monitor and flatten_options left running",
+      "launched_by": {
+        "session": "sess_00vvg8xxo8g74869q8vm",
+        "tool_use": "evt_00vvg9gqjq0hsqs1gy9b",
+        "command": "bash start_agents.sh",
+        "result": "exit 0 in 2.33 s; runners pids 30520/30522/30524/30526, PPID 1 (detached from the worker shell)",
+        "verified": "bucket timestamps advanced on all four runners 70 s later"
+      },
+      "repeatable": "python3 qca/launch.py (idempotent; start_agents.sh skips live processes)",
+      "scheduled": "Qoder automation cea38177-a190-4a84-b770-c093a8dad1d9, cron 58 16 * * 1-5 Asia/Singapore, now calls qca/launch.py instead of start_agents.sh",
+      "close_review": "Qoder automation 933d2a03-99d3-4b38-b7f7-2290669cd048, cron 10 20 * * 1-5 America/New_York, prints qca/audit.py --summary after the close until 2026-11-29",
+      "still_local": "market_monitor.py and flatten_options.py keep running across the cutover and are restarted by the same QCA-launched start_agents.sh"
+    }
+  },
+  "superseded_path": {
+    "method": "cloud environment with a mounted repository",
+    "environment_id": "env_00vv3hliloideyvoliym",
+    "blocker": "sandbox pauses ~30 s after the last tool call and loses its processes; a device-code login cannot complete and the runners cannot survive a session",
+    "evidence": "AGENTS.md v1.26"
   },
   "toolchain": [
     {
       "name": "moomoo CLI",
       "version": "0.5.0",
-      "source": "https://github.com/MoomooOpen/moomoo-cli/releases",
-      "asset": {
-        "darwin_amd64": "moomoo_v0.5.0_darwin_amd64.tar.gz",
-        "darwin_arm64": "moomoo_v0.5.0_darwin_arm64.tar.gz",
-        "linux_amd64": "moomoo_v0.5.0_linux_amd64.tar.gz",
-        "linux_arm64": "moomoo_v0.5.0_linux_arm64.tar.gz"
-      },
-      "sha256_linux_amd64": "20b7ee3410548e304797865c5c941e26ea25b2fe8f918545d6c0bf3ba58e3dfc",
-      "checksums_asset": "moomoo_checksums.txt",
-      "install": "run inside the session with the owner's approval: download the pinned asset, verify it against moomoo_checksums.txt, extract the single moomoo binary to $HOME/.moomoo/bin"
+      "path": "/opt/homebrew/bin/moomoo",
+      "note": "the worker prepends qca/bin/moomoo, a wrapper that appends --source skill when absent",
+      "sha256_linux_amd64": "20b7ee3410548e304797865c5c941e26ea25b2fe8f918545d6c0bf3ba58e3dfc"
     },
     {
       "name": "python",
-      "version": "3.12",
-      "source": "container image"
+      "version": "3.9+ (stdlib only)"
     }
   ],
-  "runtime": {
-    "container": "x86_64, Ubuntu-based, Python 3.12.13, workdir /data, git and curl present",
-    "egress": "verified 2026-11-18: github.com 200, raw.githubusercontent.com 301, openapi.moomoo.com 302, www.moomoo.com 302, pypi.org 200; DNS resolves openapi.moomoo.com",
-    "login": "moomoo auth login --no-browser --client-name qca-challenge (device code, one human approval per sandbox)",
-    "gate": "qca/bootstrap.sh requires 'Status logged in' and 'Quote Access yes' before starting any runner",
-    "flatten": "19:50 ET for TQQQ/SQQQ/SOXL/SOXS; 15:50 ET for 0DTE option legs"
+  "guardrails": {
+    "account": "5829806 only",
+    "order_verbs": "moomoo sim ... only",
+    "flatten": "19:50 ET for TQQQ/SQQQ/SOXL/SOXS; 15:50 ET for 0DTE option legs",
+    "window": "2026-11-17 00:00 -> 2026-11-28 23:59 SGT"
+  },
+  "launch_path": {
+    "method": "local launchd job (no cloud dependency)",
+    "job": "com.davidpoon.moomoo-agents-launch",
+    "plist": "qca/launchagent_agents.plist",
+    "script": "qca/agents_launch.py",
+    "schedule": "16:40 SGT weekdays (03:40 ET in EST); the script waits for 03:45 ET, then runs start_agents.sh",
+    "why": "On 2026-11-25 a DNS outage ran 19:00-08:32 ET, so qca/launch.py could not create a session at 03:58 ET and the stack never started. Starting ten local processes needs no Qoder API, so launchd is now the primary start path.",
+    "redundancy": "the QCA 03:58 ET automation still runs qca/launch.py; start_agents.sh skips running processes, so the first to fire wins",
+    "marker": "state/launch_agents.json"
   }
 }

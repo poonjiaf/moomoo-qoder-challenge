@@ -279,9 +279,11 @@
           <div class="kv"><span class="k">Active orders</span><span class="v mono" id="g-orders">—</span></div>
           <div class="kv"><span class="k">Session</span><span class="v" id="g-session">—</span></div>
           <div class="kv"><span class="k">Next</span><span class="v" id="g-next">—</span></div>
-          <div class="kv"><span class="k">Flatten</span><span class="v">19:50 ET</span></div>
-          <div class="kv"><span class="k">Hard stop</span><span class="v">−1% per group</span></div>
-          <div class="kv"><span class="k">Daily stop</span><span class="v">−2% of equity</span></div>
+          <div class="kv"><span class="k">Zero points</span><span class="v">15:55 · 19:50 ET</span></div>
+          <div class="kv"><span class="k">Hard stop</span><span class="v" id="g-stop">—</span></div>
+          <div class="kv"><span class="k">Daily stop</span><span class="v" id="g-daily">—</span></div>
+          <div class="kv"><span class="k">Day stop used</span><span class="v mono" id="g-dayused">—</span></div>
+          <div class="kv"><span class="k">Position cap</span><span class="v">5% · 0.5% per buy</span></div>
         </div>
       </div>
 
@@ -537,7 +539,7 @@ function renderAgents(rows){
     div.className = 'agent';
     const ev = a.last_event_time || (a.last_event_ts ? a.last_event_ts.slice(11,19) + ' SGT' : 'no events');
     const sub = a.kind === 'options'
-      ? a.trade + ' · signal ' + a.signal
+      ? a.trade + ' · signal ' + a.signal + (a.runner ? ' · ' + a.runner : '')
       : a.trade + ' · signal ' + a.signal + ' · deadband ' + Math.round(a.min_move*100) + '¢ / 60s bucket';
     let meta;
     if (a.kind === 'options'){
@@ -547,6 +549,7 @@ function renderAgents(rows){
         + (a.max_loss != null ? '<span>max loss <b>' + fmtUsd(a.max_loss) + '</b></span>' : '')
         + (a.pnl != null ? '<span>open P&amp;L <b style="color:' + (a.pnl >= 0 ? 'var(--pos)' : 'var(--neg)') + '">' + fmtUsd(a.pnl) + '</b></span>' : '')
         + '<span>flatten <b>' + (a.flatten || '—') + '</b></span>'
+        + (a.owner_detail ? '<span>state <b>' + a.owner_detail + '</b></span>' : '')
         + '<span>last event <b>' + (a.last_event || '—') + '</b> ' + ev + '</span>';
     } else {
       meta = '<span>buys <b>' + a.buys_today + '</b>/15</span>'
@@ -580,6 +583,13 @@ function renderGuards(s){
   $('g-level').style.color = s.risk.level === 'NORMAL' ? 'var(--pos)' : 'var(--warn)';
   $('g-peak').textContent = fmtUsd(s.risk.peak_equity || 0);
   $('g-orders').textContent = s.active_orders;
+  const lim = s.limits || {};
+  $('g-stop').textContent = lim.stop_loss_pct != null ? '−' + lim.stop_loss_pct + '% per group' : '—';
+  $('g-daily').textContent = lim.daily_loss_pct != null ? '−' + lim.daily_loss_pct + '% of equity' : '—';
+  const ds = s.day_stop || {};
+  $('g-dayused').textContent = ds.used_pct != null
+    ? Math.max(0, ds.used_pct).toFixed(2) + '% of ' + ds.pct + '% · ' + fmtUsd(ds.buffer) + ' buffer'
+    : '—';
   $('g-session').textContent = s.session.et_state || '—';
   $('g-next').textContent = s.session.next || '—';
 }

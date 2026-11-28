@@ -134,3 +134,186 @@ All rule changes to the baseline are versioned files in this directory.
 - Entry window: **13:30–14:30 ET** (02:30–03:30 SGT). Earliest entry 13:30 ET — structural, because the 12:00–13:30 reference high/low must be complete before the strike can be chosen.
 - New ceiling: **no entries after 14:30 ET**, leaving at least 80 minutes before the 15:50 ET flatten. A signal that first appears later is skipped for the session; the window does not reopen.
 - No change to strike selection, wing width, credit target, contract count, or the 15:50 flatten.
+
+## DropDrop v1.0 — 2026-11-19 (new agent)
+
+- New spec: [DROPDROP_v1.0.md](DROPDROP_v1.0.md), runner [dropdrop.py](../dropdrop.py), agent [agents/08_dropdrop.md](../agents/08_dropdrop.md).
+- Signal: SPY 0DTE ATM straddle mid sampled at 15:01, 15:06, …, 15:41 ET; ATM by put-call parity; trigger once a day when the mid has fallen over consecutive samples and the two drops after the largest one so far are each smaller than it.
+- Trade: sell the ATM call and buy the call $2 higher, long leg first, short limit at `vertical mid − 0.01`, 60-second short-leg timeout with a market unwind of the long.
+- Exit: stop at `fill credit + 0.60` checked every 5 s, hard flatten 15:50 ET, short leg bought back before the long is sold.
+- Risk: 5 contracts (5-short pool cap), max loss ≈ US$500 at expiry, one trade per day, ≤ 8 orders/day.
+- Data integrity: strikes whose legs trade below intrinsic value are skipped as broken prints; closes are accounted from confirmed order fills, not the position endpoint.
+- Sessions: regular trading hours only (09:30–16:00 ET, weekdays). An outside-RTH start exits without sampling; a loop that reaches 16:00 with a position open latches `halted` and leaves the legs to the 15:50 guard.
+- 15:50 handshake: `--execute` holds `state/option_close_dropdrop.lock`; `flatten_options.py` yields up to 120 s to any fresh `option_close_*.lock` (one per option agent, so Dairy can close at the same time), and DropDrop's own hard exit has a 40 s budget before it hands off.
+
+## Dairy v1.0 — 2026-11-19 (new agent)
+
+- New spec: [DAIRY_v1.0.md](DAIRY_v1.0.md), runner [dairy.py](../dairy.py), agent [agents/09_dairy.md](../agents/09_dairy.md).
+- Reference: the SPY 0DTE forward at 09:31 ET by put-call parity (`ATM strike + call mid − put mid`), saved to `state/dairy/<date>/reference.json`; only accepted within 240 s of 09:31, otherwise the day stands down.
+- Signal: at 14:59 / 15:14 / 15:29 ET (caps 0.20 / 0.33 / 0.46) compare the current forward with the reference. `|move| < 1.00` is sideways and does nothing; `move > 0` sells a call credit spread, `move < 0` sells a put credit spread, one strike wide, from the ATM outward.
+- Selection: both legs two-sided and fresh, non-positive mids dropped, the highest vertical mid at or under the variant's cap wins (ties toward the ATM).
+- Trade: 1 contract; BUY the long leg first, then SELL the short at `ceil_cent(long fill + credit target)`. The vertical mid is the net credit of the spread, so the short limit must recover the long's cost plus the target — selling the short at the bare mid would settle at a debit.
+- Exit: no stop and no target. The short is canceled 14 minutes after the variant fired and the long sold back at market if it never filled; every spread is bought back at 15:50 ET, short leg first.
+- Risk: at most 3 spreads and 3 short contracts a day from the shared 5-contract pool, ≈ US$250 of wing risk, ≤ 40 orders/day for the runner.
+- State: one file per variant per day; a dry-run record never counts as traded.
+- Sessions: regular trading hours only; an outside-RTH start exits without sampling, a loop that reaches 16:00 with a spread open hands the legs to the 15:50 guard.
+- 15:50 handshake: `--execute` holds `state/option_close_dairy.lock` while a spread is open, so DropDrop and Dairy can close their own legs in parallel and the guard flattens only what is left.
+- Armed 2026-11-19: `start_agents.sh` starts `dairy.py --execute` alongside DropDrop, so the 03:58 ET QCA launch brings both option agents up; the dashboard now shows a separate `SPY 0DTE — Dairy` row attributed from the variant state files.
+
+## 0DTE v1.2 — 2026-11-19 (the four open-rejection spreads run concurrently)
+
+- All four specs bump to v1.2: [OTBEARSPY_v1.2.md](OTBEARSPY_v1.2.md), [OTBULLSPY_v1.2.md](OTBULLSPY_v1.2.md), [OTBEARQQQ_v1.2.md](OTBEARQQQ_v1.2.md), [OTBULLQQQ_v1.2.md](OTBULLQQQ_v1.2.md).
+- **The one-spread-per-session rule is replaced by a live pool test.** The four playbooks, DropDrop and Dairy now run concurrently; the account-wide 5-short-contract pool is read at each entry through `option_book.entry_guards()`, and a spread that does not fit is refused outright — never shrunk, never queued. Whatever fires first takes the pool.
+- **Attribution replaces exclusivity.** An unclaimed option leg or an order with an unknown tag blocks every agent; a co-tenant's claimed spread does not. Each agent closes its own legs at 15:50 ET under its own `state/option_close_<owner>.lock`.
+- Implementation: one runner, [otspread.py](../otspread.py), agent card [agents/10_otspread.md](../agents/10_otspread.md). Per-playbook state under `state/otspread/<date>/`, 24 orders/day, `--check` read-only, `--only <playbook>` single-playbook.
+- A pass that does not enter is no longer terminal: a signal miss, a full pool or a failed quote leaves the playbook at `none` with a retry clock (30 s / 60 s / 30 s), so a spread can be taken later in the 13:30–14:30 ET window.
+- The 03:58 ET launch now actually arms the option agents: a start between 03:00 and 09:30 ET waits for the bell (`waiting_for_rth`) in otspread, DropDrop and Dairy instead of exiting `outside_rth`.
+- Unchanged: strike selection, wing widening to the $4,000 / 5% cap, the 0.50 credit target, 5 contracts per spread, long leg first, no stop and no target, the 13:30–14:30 ET window and the 15:50 ET flatten.
+
+## Stop v2.1 — 2026-11-19 (3% trail, -5% daily stop)
+
+- [BULLISH_v1.6.md](BULLISH_v1.6.md), [BEARISH_v1.6.md](BEARISH_v1.6.md), [BULLISH_SOXL_v1.4.md](BULLISH_SOXL_v1.4.md) and [BEARISH_SOXS_v1.4.md](BEARISH_SOXS_v1.4.md) bump to **v2.1**.
+- Group stop: `STOP_LOSS_PCT` 0.01 → **0.03** — a group exits when price is 3% under the highest price since it opened, still ratcheting up only and still seeded from the group's average entry, so a group that never trades above entry keeps a 3%-below-entry floor. Still the only exit short of the 19:50 ET flatten.
+- Daily stop: `DAILY_LOSS_PCT` 0.02 → **0.05** in the four runners and `DAILY_LOSS_LIMIT_PCT` 0.05 in `monitor.py`.
+- Account drawdown latches unchanged at **-20% pause / -40% liquidate** (`risk_guard.py`).
+- The option agents (DropDrop, Dairy, OTSpread) now honour the daily stop too: `option_book.day_loss_blocked()` seeds `state/option_day_start.json` from account equity on the first read of the ET day and refuses any entry once equity is 5% under that anchor, logging `daily_loss_stop`.
+- Arithmetic worth noting: one max-size OTSpread position is ~US$4,180 of max loss (4.2% of equity), which the old -2% day stop could never have contained and the option agents never checked; at -5% the day stop now covers a single full-size spread before another is opened.
+
+## Stop v2.3 — 2026-11-20 (3% trail, -15% daily stop)
+
+- [BULLISH_v1.6.md](BULLISH_v1.6.md), [BEARISH_v1.6.md](BEARISH_v1.6.md), [BULLISH_SOXL_v1.4.md](BULLISH_SOXL_v1.4.md) and [BEARISH_SOXS_v1.4.md](BEARISH_SOXS_v1.4.md) bump to **v2.3**.
+- Group stop: `STOP_LOSS_PCT` 0.05 → **0.03** — a group exits when price is 3% under the highest price since it opened, still ratcheting up only and still seeded from the group's average entry. Still the only exit short of the 19:50 ET flatten.
+- Daily stop and account latches unchanged: `DAILY_LOSS_PCT` stays **0.15**, the -20% pause and -40% liquidate latches stay as they are.
+- Money terms: a group is capped at 2.5% of equity, so a 3% trail risks about 0.075% of equity per stopped group — 0.3% if all four runners open and stop a group on the same day.
+- `tools/test_stops.py` updated: the 3% line at 52.40 x 0.97 = 50.828, the old 5% level 49.78 now firing, entry seeding at 51.00 x 0.97 = 49.47.
+
+## Stop v2.2 — 2026-11-20 (5% trail, -15% daily stop)
+
+- [BULLISH_v1.6.md](BULLISH_v1.6.md), [BEARISH_v1.6.md](BEARISH_v1.6.md), [BULLISH_SOXL_v1.4.md](BULLISH_SOXL_v1.4.md) and [BEARISH_SOXS_v1.4.md](BEARISH_SOXS_v1.4.md) bump to **v2.2**.
+- Group stop: `STOP_LOSS_PCT` 0.03 → **0.05** — a group exits when price is 5% under the highest price since it opened, still ratcheting up only and still seeded from the group's average entry. Still the only exit short of the 19:50 ET flatten.
+- Daily stop: `DAILY_LOSS_PCT` 0.05 → **0.15** in the four runners, `monitor.py` (`DAILY_LOSS_LIMIT_PCT`) and `option_book.py` (the entry gate for DropDrop, Dairy and OTSpread).
+- Account drawdown latches unchanged at **-20% pause / -40% liquidate**.
+- **Why 15% and not the 20% that was asked for:** the -20% pause latch is evaluated peak-to-trough, and drawdown is always at least the day's loss, so a 20% daily stop could never be the rule that fires — the latch would trip at the same moment or earlier and hold until a human reset. With the 38% gross-exposure ceiling, a 20% equity loss in a single day would need the whole book to fall about 53%. At 15% the daily stop binds first and leaves the latch as the backstop. `tools/test_stops.py` asserts `DAILY_LOSS_PCT < PAUSE_DD` for both copies of the latch.
+- Money terms: a group is capped at 2.5% of equity, so a 5% trail risks about 0.125% of equity per stopped group — 0.5% if all four runners open and stop a group on the same day.
+- Arithmetic worth noting: one max-size OTSpread position is ~US$4,180 of max loss (4.2% of equity) and the three option agents together can hold at most 5 short contracts, so a full option book can still lose under a third of the daily stop; the 15% line is a regime brake, not a per-trade limit.
+
+## DropDrop v2.0 — 2026-11-21 (SPXW index options replace SPY)
+
+- New spec: [DROPDROP_v2.0.md](DROPDROP_v2.0.md); [DROPDROP_v1.0.md](DROPDROP_v1.0.md) is superseded and kept for history. Runner [dropdrop.py](../dropdrop.py) and agent [agents/08_dropdrop.md](../agents/08_dropdrop.md) rewritten to match.
+- Instrument: **SPXW only** — PM-settled, cash-settled, 16:00 ET, today's expiry. Never `SPX` monthly (AM-settled on the opening print, guardrail 10), never `SPXO`, never SPY. Every SPY reference is gone: market data, signal, strikes and orders all come from the SPXW 0DTE chain, because SPY quotes are a different price series from the index the reference bot trades.
+- Prices: $5 strike grid, $0.05 price tick. Every limit is rounded on the tick in the direction its rule states (`round_tick(nearest|up|down)`); no SPY or index-ticker price is read for any decision, including ATM selection and the stop.
+- ATM and forward: the chain-implied forward is walked from a seed strike (`forward = K + call mid − put mid`, jump to the nearest strike, repeat to a fixed point), and ATM is the strike in the forward window whose paired call and put mids are closest by put-call parity. A strike whose implied forward is more than 1.00 point off the window median is a broken print and is dropped.
+- Signal (rule unchanged): nine five-minute samples 15:01–15:41 ET; trigger once a day after a decline that **decelerates** — the largest drop in the consecutive run, followed by two more drops each smaller than it. A repeat of the largest drop does not qualify (`drops.index(peak)` is the first occurrence, not the last).
+- Trade (non-FOMC): **SELL the ATM call, BUY the call 15 points above it, 1 contract**, long leg first because the account refuses an uncovered short. Credit target = vertical mid − 0.10, rounded nearest $0.05; short limit = `round0.05(long fill + credit target)`. No chase. Short still resting at 15:50 ET → cancel it and sell the long back at the bid. The wing widened from $2 to 15 points because SPXW's $5 grid and the reference bot's 15-point spread cannot be built at $2.
+- Exit: stop checked every 5 s — when vertical mid ≥ fill credit + 6.00 (rounded **up** to $0.05), buy back the short first and then sell the long, stepping the limit $0.05 every 2 s with cancel-and-replace until filled. No take-profit. **No 15:50 hard flatten**: SPXW is cash-settled, so the position is held to the 16:00 ET settlement, and the runner records `settled` (or `settlement_pending` after 10 minutes).
+- FOMC decision days (2026-12-09): buy the vertical instead — BUY the ATM call, SELL the call 40 points above, ATM leg first, limit = vertical mid + 0.10 rounded nearest $0.05, no chase, cancel at 15:50 ET if unfilled, no stop, held to settlement. Risk at most 40.00 points (US$4,000, 4% of equity) — inside the SPX 8% position ceiling.
+- Risk: 1 contract, max loss (15.00 − credit) × 100 ≈ US$1,080–1,500 (1.1–1.5% of equity); the 6.00-point stop caps the usual loss at US$600 (0.6%). One trade per day, ≤ 8 orders/day. The short still draws on the shared 5-short pool through `option_book.entry_guards()`.
+- Guardrail 12: new **SPXW exception** — `flatten_options.py` skips SPXW legs and orders because cash settlement makes assignment impossible, so the 15:50 flatten no longer conflicts with holding to settlement. SPY/QQQ agents are unaffected.
+- State and logging: `state/dropdrop_state.json` (samples, trigger, trade, order count) and `state/dropdrop_events.jsonl`, one JSON object per line with ET and SGT timestamps — every sample (ATM strike, straddle mid, forward), every `trigger_eval`, and every order and fill — so a run is line-comparable with the reference bot's log. A dry-run record never counts as "already traded" (`block_on_recorded_trigger` releases a `mode: dry_run` record when `--execute` runs); a live record can never re-trigger the same day.
+- Tests: new [tools/test_dropdrop_spx.py](../tools/test_dropdrop_spx.py) (25 cases) — tick rounding directions, the deceleration trigger and its repeat/None cases, AM-settled monthly contracts filtered out of a mixed chain payload, the parity ATS pick and broken-print rejection, the forward walk, one-trade-per-day including the dry-run release, FOMC detection, SPXW attribution in `option_book.owners()` with a settled trade claiming nothing, and the flatten guard leaving SPXW alone. [tools/test_parity.py](../tools/test_parity.py) narrows to Dairy.
+- Not yet exercised live: no SPXW sample or order path could be run on 2026-11-21 (Saturday; after-hours snapshots carry no two-sided quotes and a stale `data_date`). The first real sample is Monday 2026-11-23 at 15:01 ET; nothing has been ordered.
+
+## Feed v1.0 — 2026-11-23 (1-minute bars replace the 750-print window)
+
+- All four trend runners (`bullish.py`, `bearish.py`, `bullishsoxl.py`,
+  `bearishsoxs.py`) now build their 60-second buckets from 1-minute kline bars —
+  `moomoo kline <SIGNAL> --ktype 1 --num 370 --extended-time 0|1` — using each
+  bar's `close_price`. No rule changed: still 60 s buckets, deadband 0.10 on SPY
+  and SOXX, Rule A 5 buckets, Rule B 10 + 3, gaps > 90 s reset the streaks.
+- Reason: `recent_buckets()` used to read `moomoo ticker -n 750` and keep prints
+  older than 60 s. Measured live on 2026-11-23 the SPY tape printed ~62 times a
+  second, so 750 prints covered **12.195 s** and a closed bucket never entered
+  the window — all four runners sat at `last_published 0` from the launch, with
+  one gap-reset bucket each. The busy-tape assumption in the old spec
+  ("750 prints can cover only a few seconds, which is still enough for the
+  newest 1–2 buckets") was wrong by an order of magnitude.
+- `--extended-time 1` before 09:30 and after 16:00 ET so pre/postmarket buckets
+  come from extended bars; the feed returns at most 370 RTH bars, which covers
+  the ~6 hours the 60-bucket window needs inside RTH.
+- New `tools/test_buckets.py` (5 tests, green) pins the mapping: bar close →
+  bucket start, the in-progress bar skipped by the loop guard, the
+  `{"data": {"kline_list": …}}` wrapper handled, rows without a timestamp or a
+  positive close dropped, `--extended-time 0` in RTH vs `1` premarket, and an
+  empty feed returning `[]`.
+- Four specs bump to v2.4 (BULLISH, BEARISH, BULLISH_SOXL, BEARISH_SOXS) and
+  agents 04–07 describe the bar source.
+
+## Stop v2.4 — 2026-11-23 (two zero points a day)
+
+- At the owner's request all four trend runners (`bullish.py`, `bearish.py`,
+  `bullishsoxl.py`, `bearishsoxs.py`) now zero their position twice:
+  entries stop **15:45 ET**, the whole group is sold **15:55 ET**
+  (`flatten 15:55`), entries re-arm **16:00 ET** with the postmarket session,
+  then the existing 19:40 ET entry stop and **19:50 ET** hard flatten close the day.
+- The 15:55 flush fires only inside its 15:55–16:00 window, so a group opened
+  in the postmarket after 16:00 is never liquidated by it.
+- Unchanged: the 3% trail under the group high, the -15% daily stop, 3 groups /
+  15 buys per runner per day, the 10-slot cap and the 38% gross gate. A group
+  closed at 15:55 still consumes one of its three groups.
+- `MIDDAY_PAUSE_HHMM` / `MIDDAY_FLATTEN_HHMM` / `MIDDAY_RESUME_HHMM` and
+  `entries_paused()`; [backtest.py](../backtest.py) mirrors the rule.
+- `tools/test_stops.py` 20 tests (constant ordering, eight boundary minutes,
+  the window closing at 16:00).
+- Specs bump to v2.5; agents 04–07 updated.
+
+## OTSpread exit path — 2026-11-24 (crossing limits, never a market order)
+
+- On 2026-11-24 OTSpread could not close its own spread. Its exit ladder used
+  `sim order place … --type market`, which the simulator rejects on options
+  (`[SERVER_ERROR] backend business error`), and the fallback limit it posted
+  next raised out of the exit loop — the agent died at 15:50:07 ET mid-close and
+  the guard had to finish the position.
+- [otspread.py](../otspread.py) now exits with **limit orders only**: the short
+  is bought back at the ask, the long sold at the bid, each widened $0.05 per
+  attempt over 4 attempts with a cancel-and-replace between them (this sim never
+  fills a resting reprice). `sell_at_market` / `buy_at_market` are gone.
+- `place()` returns `None` and logs `order_rejected` on a refusal instead of
+  raising, and `close_position` catches its own errors, so a refused order can no
+  longer kill the runner mid-close; a leg that will not fill ends `not_flat`.
+- Before posting on a leg, the runner checks for a working order on those
+  contracts from any writer and waits for it (`close_waiting_on_other_writer`),
+  so it cannot collide with the 15:50 guard as an oversell.
+- The close lock is armed at **15:49:40 ET**, ten seconds before the guard's
+  check, so the guard yields to the runner rather than the reverse.
+- No rule changed: sizing, strikes, the 13:30–14:30 ET window, the credit
+  target, no stop, the 15:50 flatten and the pool gate are as before. Specs
+  OTBEARSPY / OTBULLSPY / OTBEARQQQ / OTBULLQQQ keep their v1.2 version with a
+  corrected Exit row.
+- `tools/test_otspread.py` 35 → **39** (a leg the guard already holds is left to
+  it, a refused leg leaves the agent alive and `not_flat`, a rejected order
+  returns `None`, every order carries `--type limit` and a price).
+
+## DropDrop v2.1 — 2026-11-27 (a refused short is retried, then the long is sold)
+
+- On 2026-11-25 the ATM call long filled at 5.05 and the broker refused the short
+  SELL (`[SERVER_ERROR] backend business error`). `place()` raised on the refusal,
+  so the entry path never reached its unwind: the runner halted holding the long
+  alone to the cash settlement, −US$505.00.
+- `place()` now catches a broker refusal, logs `order_rejected` and returns
+  nothing; a refused order is not an order, so it no longer counts against the
+  8-orders-a-day budget either.
+- New `sell_short_with_retry()` retries a **refused** short every **10 s for
+  1 minute** (6 attempts). An order the broker accepts is returned at once and
+  still rests to 15:50 ET as before; if the window closes with no order the long
+  is sold back at the bid and the entry aborts. `halted` is written only when
+  that unwind itself fails.
+- The FOMC debit vertical uses the same retry.
+- No trigger, strike, wing, credit target, stop, cancel time or settlement rule
+  changed; still one trade a day. [DROPDROP_v2.0.md](DROPDROP_v2.0.md) bumps to
+  v2.1 and [agents/08_dropdrop.md](../agents/08_dropdrop.md) to v2.1.
+- `tools/test_dropdrop_spx.py` 25 → **30**.
+
+## Half day — 2026-11-27 (flat before a 13:00 ET close, no postmarket)
+
+- The owner's rule for the Friday after Thanksgiving: all positions zero before the
+  early close, and no postmarket order of any kind, because the account has to be
+  flat for result submission.
+- The four trend runners carry `HALF_DAYS = {"2026-11-27"}` with
+  `HALF_DAY_ENTRY_STOP_HHMM = (12, 30)` and `HALF_DAY_FLATTEN_HHMM = (12, 55)`:
+  `entries_paused()` is true from 12:30 for the rest of the date — so the 16:00 ET
+  postmarket re-arm never happens on a half day — `midday_flush_due()` sells the
+  whole group at 12:55, and `session_flag()` switches to EXTENDED at 13:00.
+- The three SPY/QQQ 0DTE agents (Dairy, OTSpread, DropDrop) and the option flatten
+  guard stand down for the day: every one of their windows starts after the early
+  close. SPXW/SPY/QQQ legs were none, so nothing needed closing.
+- Tests: `tools/test_stops.py` 20 → 25.

@@ -388,6 +388,8 @@ def main() -> int:
     interval = max(15, args.interval)
     ticks = max(1, args.ticks)
     last_straddles = None
+    failures = 0
+    max_failures = 10
 
     for tick in range(ticks):
         now_et = datetime.now(ET)
@@ -396,9 +398,14 @@ def main() -> int:
         fetch = not args.no_straddle and (last_straddles is None or tick % max(1, args.straddle_every) == 0)
         try:
             report = collect(fetch, now_et)
+            failures = 0
         except Exception as exc:  # noqa: BLE001
-            print(f"market_monitor error: {exc}", file=sys.stderr)
-            return 1
+            failures += 1
+            print(f"market_monitor error ({failures}/{max_failures}): {exc}", file=sys.stderr)
+            if failures >= max_failures:
+                return 1
+            time.sleep(interval)
+            continue
         if not fetch and last_straddles is not None:
             report["straddles"] = last_straddles
         else:

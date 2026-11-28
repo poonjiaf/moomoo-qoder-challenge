@@ -14,12 +14,12 @@ Execute research candidate cards inside the guardrails, keep order state clean, 
 - [ ] Position count < 10, gross exposure <= 38% of equity after the order, and new notional <= 5% of equity.
 - [ ] Symbol price >= US$1.00 and market cap >= US$500M.
 - [ ] Orders today < 200 account-wide (the runners use ~120 of the budget).
-- [ ] Day P&L above -2% stop.
+- [ ] Day P&L above -15% stop (15% under the day's starting equity).
 - [ ] Trades today < 3; no prior entry in this symbol today.
 - [ ] Session flag matches the plan: `RTH`, or `EXTENDED` with a limit price (limit only in pre/post).
 - [ ] Symbol format `US.TICKER`, quantity > 0, limit price present for extended hours.
 - [ ] Working orders reviewed; no duplicate exposure.
-- [ ] Risk plan carries a position-level stop at −1% from average entry; never widen it.
+- [ ] Risk plan carries the group stop: 5% under the highest price since the group opened (seeded from the average entry); never widen it.
 
 If any box fails, reject the card and log the reason.
 

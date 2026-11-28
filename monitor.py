@@ -27,7 +27,7 @@ ACCOUNT_ID = "5829806"
 MAX_POSITION_PCT = 0.05
 MAX_CONCURRENT = 10
 MAX_GROSS_PCT = 0.38  # webinar ceiling: 35-38% target under the 40% limit
-DAILY_LOSS_LIMIT_PCT = 0.02
+DAILY_LOSS_LIMIT_PCT = 0.15  # -15% of equity, aligned with the runners (owner, 2026-11-20)
 
 RISK_STATE_PATH = Path(__file__).resolve().parent / "state" / "risk_state.json"
 INITIAL_EQUITY = 100_000.0
@@ -278,7 +278,8 @@ def evaluate(snapshot: dict, now_sgt: datetime) -> dict:
     if unrealized is not None or realized is not None:
         day_pnl = to_float(unrealized) + to_float(realized)
         if total_asset > 0 and day_pnl <= -DAILY_LOSS_LIMIT_PCT * total_asset:
-            breaches.append(f"daily P&L {day_pnl:.2f} breached -2% stop")
+            breaches.append(f"daily P&L {day_pnl:.2f} breached "
+                            f"-{DAILY_LOSS_LIMIT_PCT:.0%} stop")
 
     return {
         "account": ACCOUNT_ID,

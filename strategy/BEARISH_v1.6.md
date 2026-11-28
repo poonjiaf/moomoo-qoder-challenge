@@ -1,13 +1,14 @@
-# Strategy v1.9 — Bearish SQQQ Momentum Scalp
+# Strategy v2.2 — Bearish SQQQ Momentum Scalp
 
-Version: 1.9 (2026-11-18) — 1% stop is the only exit; the trend-break exits are removed — supersedes [BEARISH_v1.5.md](BEARISH_v1.5.md)
+Version: 2.5 (2026-11-23) — 3% trailing stop under the group's high is the only exit; -15% daily stop — supersedes [BEARISH_v1.5.md](BEARISH_v1.5.md)
 Owner: davidpoon · Account: 5829806 · Script: [bearish.py](../bearish.py) · Agent: [agents/05_bearish.md](../agents/05_bearish.md)
 
 ## Intent
 
 Capture short, repeatable down-moves in SPY through SQQQ while SPY is falling,
 using 60-second SPY trend confirmation instead of SQQQ's own noisy ticks. Long
-SQQQ, one symbol, flat by 19:50 ET.
+SQQQ, one symbol, flat twice: the whole group is sold at 15:55 ET and again at
+the 19:50 ET hard flatten.
 
 ## Signal
 
@@ -41,9 +42,10 @@ SPY trades are bucketed into 60-second windows.
 | Per-buy cap | ≤ 0.5% of total account equity at the execution price (10 shares at ~$45.90); 5 buys ≈ 2.3% |
 | Lot semantics | 11 shares is the upper bound; the actual qty is `min(11, 0.5% × equity / price)` |
 | Entry order | Limit at ask, `RTH` 09:30–16:00, `EXTENDED` otherwise |
-| Exit | All shares when price is 1% below the group's average entry. No trend-break exit: a rising bucket no longer closes the group |
+| Exit | All shares when price is 3% under the highest price since the group opened — a 3% trailing stop that ratchets up with each new high and never down, seeded from the group's average entry. No trend-break exit: a rising bucket no longer closes the group. The stop reads the traded symbol's own live quote — the pre/after/overnight print, then the bid — never `last_price` outside RTH, which stays on the previous close until the next regular print. |
 | Exit order | Limit at bid, same session mapping |
-| Time stop | Last entry 19:40 ET; flat 19:50 ET; no overnight holds |
+| Time stop | Two zero points: entries stop 15:45 ET, the whole group is sold at 15:55 ET, entries re-arm 16:00 ET; then last entry 19:40 ET and the hard flatten 19:50 ET. No overnight holds |
+| Half day | On a date in `HALF_DAYS` (early close 13:00 ET) the two zero points collapse to one: **entries stop 12:30 ET, the whole group is sold at 12:55 ET, and nothing trades in the postmarket** — the 16:00 ET re-arm does not happen |
 
 ## Daily lifecycle
 
@@ -51,11 +53,13 @@ SPY trades are bucketed into 60-second windows.
    bucketing starts.
 2. Group 1, 2, 3: each starts on a fresh A or B trigger. Adds happen only on
    down-streaks of 6, 9, 12, and 15. A rise does not close the group; it stays
-   open until price is 1% below the group's average entry, or until the 19:50 ET
-   flatten.
+   open until price is 3% under the group's high since entry, or until one of the
+   two daily zero points.
 3. After a group closes, the next trigger can open the next group, up to 3 per
    day.
-4. 19:40 ET: entries stop. 19:50 ET: flatten. 20:00 ET: script stops.
+4. 15:45 ET: entries stop. 15:55 ET: the whole group is sold (first zero).
+   16:00 ET: entries re-arm with the postmarket session. 19:40 ET: entries stop.
+   19:50 ET: hard flatten. 20:00 ET: script stops.
 
 ## Risk envelope
 
@@ -64,29 +68,32 @@ SPY trades are bucketed into 60-second windows.
   the cap. Each position can reach 2.5% of equity (a full 5-buy group),
   and account-wide gross exposure is capped at 38% (webinar target band 35–38% under the 40% ceiling; current lots deploy ≤ 25%) and checked before
   every buy.
-- -2% daily equity loss: flatten and halt for the day.
+- -15% daily equity loss: flatten and halt for the day, checked every 60 s and kept inside the -20% pause latch so it still binds.
 - Drawdown ladders: -20% pause, -40% liquidate (`risk_guard.py`); Bearish reads
   the latch and never resets it.
 - Limit orders only outside RTH; no overnight exposure.
 
 ## Known limitations
 
-- The stop is a limit sell at the bid: in a fast move it can fill below −1%.
+- The stop is a limit sell at the bid: in a fast move it can fill below the trail level.
 - There is no reversal exit, so a group that turns against the position bleeds
-  to −1% before it closes. With five lots on, that is the whole group's loss.
-- Tick sampling polls every 5 s with the last 750 SPY prints; in the busiest
-  RTH minutes 750 prints can cover only a few seconds, which is still enough
-  for the newest 1–2 buckets but can miss earlier bucket closes.
-- Bucket closes come from trade prints, not quotes; thin pre/post periods can
-  produce gaps and skipped buckets.
+  to −5% before it closes. With five lots on, that is the whole group's loss.
+- Buckets are 1-minute bars (`moomoo kline --ktype 1`), not trade prints: on
+  2026-11-23 a 62-print/s tape put the newest 750 ticks inside 12 s, so no
+  closed bucket ever entered the window and every runner sat idle.
+- Thin pre/post periods can still produce a >90 s gap, which resets the streaks.
 - A B entry at 3 falls can be a false turn: a 10-rise advance often continues.
-  Nothing exits that early any more; the 1% stop is the only backstop.
+  Nothing exits that early any more; the 3% stop is the only backstop.
 - A limit at the ask/bid can miss a fast move; missed buys simply do not add.
 - SQQQ is an inverse ETF: it decays in choppy markets and is not a hedge for
   overnight exposure, which is why the position is flattened daily.
 
 ## Change log
 
+- v2.3 (2026-11-20): at the owner's request the trail tightens from 5% back to **3%** (`STOP_LOSS_PCT=0.03`) on all four runners. The rule is otherwise unchanged — still measured under the highest price reached since the group opened, still ratcheting up only, still seeded from the average entry, still the only exit short of the 19:50 ET flatten. A group now gives back 3% from its high before it exits, so the intended exit is closer to the peak and a group that never trades above entry keeps a 3%-below-entry floor. The daily stop stays at -15% and the account latches at -20% / -40%.
+- v2.2 (2026-11-20): at the owner's request the trail widens from 3% to **5%** (`STOP_LOSS_PCT=0.05`) and the daily loss stop from −5% to **−15%** (`DAILY_LOSS_PCT=0.15`); the account drawdown latches stay at −20% / −40%. The daily stop is deliberately kept inside the −20% pause latch: drawdown is peak-to-trough and therefore always at least the day's loss, so a stop at 20% could never fire — the latch would trip first. At 15% it still binds, stops new entries and flattens, and leaves the latch as the backstop. A group now rides a 5% pullback before it exits, which is wider than most intraday swings at these prices, so the 19:50 ET flatten will close most groups.
+- v2.1 (2026-11-19): at the owner's request the trail widens from 1% to **3%** (`STOP_LOSS_PCT=0.03`) and the daily loss stop from −2% to **−5%** (`DAILY_LOSS_PCT=0.05`); the account drawdown latches stay at −20% / −40%. A group now rides a normal pullback instead of exiting on a 1% dip, and the day can run twice as deep before the stop flattens it.
+- v2.0 (2026-11-19): the stop is now a **1% trailing stop** — 1% under the highest price reached since the group opened, ratcheting up with every new high and never down, seeded from the group's average entry so a group that never trades above entry keeps the 1%-below-entry floor. Replaces the 1%-below-average-entry stop at the owner's request; a normal pullback after a run-up now exits the whole group sooner. Price source unchanged (the session's own quote, then the bid).
 - v1.9 (2026-11-18): the stop is now the only exit — 1% below average entry (`STOP_LOSS_PCT=0.01`), replacing the 3% hard stop, and both trend-break exits (1 opposite bucket, 3 non-directional buckets) are removed. Adds are unchanged at 6/9/12/15.
 - v1.8 (2026-11-18): 60-second buckets — `BUCKET_MS=60000`, deadband 0.10 (10 SPY cents), gap reset 90 s, poll 15 s. Rule counts unchanged: A spans 5 minutes, B 10 minutes plus 3.
 - v1.7 (2026-11-18): Rule A and Rule B require strict adjacency — any flat or intervening bucket restarts the count.
@@ -104,3 +111,19 @@ SPY trades are bucketed into 60-second windows.
   followed to 5. Entry stays lot 1 at the trigger, adds at 6/9/12/15.
 - v1.0 (2026-11-17): initial rules — 10 s SPY buckets, 3-fall trigger, 5 lots x
   3 groups, 1-rise / 2-non-down exit, 19:50 ET flatten.
+
+- v2.5 (2026-11-23): at the owner's request the day now has **two zero points**.
+  Entries stop at **15:45 ET**, the whole group is sold at **15:55 ET** (reason
+  `flatten 15:55`, same forced-exit path as the old flatten), entries re-arm at
+  **16:00 ET** with the postmarket session, and the existing 19:40 ET entry stop /
+  **19:50 ET hard flatten** still closes the day. The 15:55 flush only fires inside
+  the 15:55-16:00 window, so a postmarket group opened after 16:00 is never
+  liquidated by it; the 3% trail, the -15% daily stop and the group/buy caps are
+  unchanged — a group closed at 15:55 still consumes one of the 3 groups.
+  `MIDDAY_PAUSE_HHMM` / `MIDDAY_FLATTEN_HHMM` / `MIDDAY_RESUME_HHMM` and
+  `entries_paused()`; `tools/test_stops.py` grows to 20 cases.
+- v2.4 (2026-11-23): bucket feed changed from the last 750 trade prints to
+  1-minute kline bars (`moomoo kline --ktype 1`, extended-time 1 before 09:30 and
+  after 16:00 ET). No rule changed — still 60 s buckets, same deadband, same
+  trigger — but a closed bucket is now always inside the window; at 62 prints/s
+  the print window covered 12 s and the runners saw no closed bucket at all.

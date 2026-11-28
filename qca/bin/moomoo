@@ -1,0 +1,5 @@
+#!/bin/sh
+case " $* " in
+  *" --source "*) exec /opt/homebrew/bin/moomoo "$@" ;;
+  *) exec /opt/homebrew/bin/moomoo "$@" --source skill ;;
+esac
