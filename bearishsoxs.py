@@ -789,22 +789,28 @@ def main() -> int:
                     continue
                 lots = int(state.get("lots") or 0)
                 if lots >= MAX_LOTS or int(state.get("buys_today") or 0) >= MAX_BUYS_DAY:
+                    abandon_group(state, "daily buy cap", ts)
                     continue
                 if past(now_et, LAST_ENTRY_HHMM) or entries_paused(now_et):
+                    abandon_group(state, "entries closed", ts)
                     continue
                 price_buy = buy_price()
                 if price_buy <= 0:
+                    abandon_group(state, "no quote", ts)
                     continue
                 qty_buy = buy_qty(price_buy, equity)
                 if qty_buy < 1:
                     log_event("buy_blocked", {"reason": "0.5% cap below 1 share", "price": price_buy, "equity": equity})
+                    abandon_group(state, "0.5% cap below 1 share", ts)
                     continue
                 ok, why_block = can_open_new_position(state, equity, qty_buy * price_buy)
                 if not ok:
                     log_event("buy_blocked", {"reason": why_block})
+                    abandon_group(state, why_block, ts)
                     continue
                 if (int(state.get("qty") or 0) + qty_buy) * price_buy > equity * MAX_POSITION_PCT:
                     log_event("buy_blocked", {"reason": "notional cap", "price": price_buy})
+                    abandon_group(state, "notional cap", ts)
                     continue
                 if execute and any(o["side"] == "buy" for o in working_orders()):
                     log_event("buy_blocked", {"reason": "buy already working"})
@@ -815,6 +821,7 @@ def main() -> int:
                     log_event("halted", {"reason": why_order})
                     if execute:
                         cancel_working()
+                    abandon_group(state, "halted", ts)
                     save_state(state)
                     continue
                 if execute:
@@ -837,14 +844,8 @@ def main() -> int:
                             cancel_working()
                             status, filled = order_report(order_id) if order_id else (status, 0.0)
                             if filled <= 0:
-                                state["in_group"] = False
-                                state["lots"] = 0
-                                state["exit_requested"] = False
-                                state["sells_in_group"] = 0
-                                state["groups_used"] = max(0, int(state.get("groups_used") or 0) - 1)
-                                state["last_buy_bucket"] = ts
                                 log_event("entry_unfilled", {"status": status, "order": order_id})
-                                save_state(state)
+                                abandon_group(state, "entry unfilled", ts)
                                 continue
                             prev = num(state.get("qty"))
                             spent = num(state.get("avg_cost")) * prev + price_buy * filled
@@ -854,6 +855,7 @@ def main() -> int:
                             log_event("buy_late_fill", {"status": status, "filled": filled, "order": order_id})
                     except Exception as exc:  # noqa: BLE001
                         log_event("buy_error", {"error": str(exc)})
+                        settle_failed_entry(state, ts)
                         continue
                 else:
                     log_event("buy_dry", {"qty": qty_buy, "price": price_buy, "setup": intent["setup"]})
@@ -973,6 +975,52 @@ def execute_mode_adopt(state: dict) -> bool:
     state["sell_order_id"] = None
     log_event("adopted_position", {"qty": qty, "lots": state["lots"]})
     return True
+
+
+def abandon_group(state: dict, reason: str, ts: int | None = None) -> None:
+    """A trigger that never became a position must not keep the day's group slot.
+
+    step_bucket opens the group before the buy is attempted, so every refusal
+    between the trigger and a fill has to close it again. Without that the
+    runner sits in a phantom group (in_group true, qty 0): the exit branch has
+    nothing to sell and no new trigger can fire, so the group is lost for the
+    day.
+    """
+    if int(state.get("qty") or 0) > 0 or int(state.get("lots") or 0) > 0:
+        return
+    state.update(in_group=False, lots=0, exit_requested=False, last_exit_reason=None,
+                 avg_cost=0, trail_high=0, sell_order_id=None, sells_in_group=0)
+    state["groups_used"] = max(0, int(state.get("groups_used") or 0) - 1)
+    if ts is not None:
+        state["last_buy_bucket"] = ts
+    log_event("group_abandoned", {"reason": reason})
+    save_state(state)
+
+
+def settle_failed_entry(state: dict, ts: int) -> None:
+    """After a buy error, believe the broker: adopt a fill, or clear the group."""
+    try:
+        qty, cost = position_info()
+        working = any(o["side"] == "buy" for o in working_orders())
+    except Exception as exc:  # noqa: BLE001
+        # an order may have been accepted; keep the group so a real fill is
+        # still managed and let reconcile_position judge the ledger
+        log_event("entry_uncertain", {"error": str(exc)})
+        save_state(state)
+        return
+    if qty > 0:
+        state["qty"] = qty
+        state["avg_cost"] = cost
+        state["lots"] = max(1, min(MAX_LOTS, -(-int(qty) // LOT)))
+        state["buys_today"] = int(state.get("buys_today") or 0) + 1
+        state["last_fill_ms"] = int(time.time() * 1000)
+        log_event("entry_adopted", {"qty": qty, "cost": cost})
+        save_state(state)
+        return
+    if working:
+        log_event("entry_pending", {"detail": "buy still working after the error"})
+        return
+    abandon_group(state, "buy error, broker flat", ts)
 
 
 if __name__ == "__main__":

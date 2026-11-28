@@ -60,7 +60,7 @@
     <div class="actions">
       <a class="btn solid" href="#deck">Read the 14 slides</a>
       <a class="btn" href="assets/Moomoo_Qoder_Submission.pptx" download>Download deck (.pptx, 50 KB)</a>
-      <a class="btn" href="assets/qoder-challenge-agent.zip" download>Download package (.zip, 497 KB)</a>
+      <a class="btn" href="assets/qoder-challenge-agent.zip" download>Download package (.zip, 504 KB)</a>
     </div>
   </div>
 </section>
@@ -420,7 +420,7 @@
             </div>
           </div>
 
-          <p class="s-foot">three defects are documented and still open &mdash; they are listed on the last slide and in the report, not hidden here.</p>
+          <p class="s-foot">three defects were listed here as open &mdash; all three were fixed on 28 November, in code with tests; the closures are on the last slide and in the report.</p>
         </article>
 
         <!-- 13 -->
@@ -466,24 +466,24 @@
         </article>
 
         <!-- 14 -->
-        <article class="slide" data-title="What ships, and what is still open">
+        <article class="slide" data-title="What ships, and what is now closed">
           <p class="s-kicker">14 / Delivery</p>
-          <h3 class="s-title">What ships, and what is still open</h3>
+          <h3 class="s-title">What ships, and what is now closed</h3>
 
           <div class="s-cols">
             <div class="card">
               <h4>The package</h4>
-              <p><strong>117 files, 497 KB.</strong> Ten runners, the shared option book, the flatten guard, the risk guard, the QCA worker and launcher, 11 agent cards, 11 strategy specs, 103 offline tests, the evidence tables and this deck.</p>
-              <p>Extracted to a clean directory, all <strong>103 tests pass</strong> with no token, no state file and no network call.</p>
+              <p><strong>117 files, 504 KB.</strong> Ten runners, the shared option book, the flatten guard, the risk guard, the QCA worker and launcher, 11 agent cards, 11 strategy specs, 121 offline tests, the evidence tables and this deck.</p>
+              <p>Extracted to a clean directory, all <strong>121 tests pass</strong> with no token, no state file and no network call.</p>
             </div>
             <div class="card">
               <h4>Run it</h4>
-              <p class="mono" style="font-size:11.5px;line-height:1.9">python3 tools/test_stops.py<br>python3 tools/test_dropdrop_spx.py<br>python3 tools/test_otspread.py<br>python3 risk_guard.py --enforce<br>python3 otspread.py --check</p>
+              <p class="mono" style="font-size:11.5px;line-height:1.9">python3 tools/test_stops.py<br>python3 tools/test_recovery.py<br>python3 tools/test_otspread.py<br>python3 risk_guard.py --enforce<br>python3 otspread.py --check</p>
               <p>Every runner is dry-run by default; <span class="mono">--execute</span> is the only way to place an order.</p>
             </div>
           </div>
 
-          <div class="strip" style="border-left-color:var(--rust)"><b>Still open</b>A rollback path that clears in_group; flatten_options.wait_for_closers() can die on a failed read; the launch path has no retry loop if it never fires.</div>
+          <div class="strip"><b>Closed 28 Nov</b><span class="mono">abandon_group()</span> never clears a group that still holds shares and every refused entry returns the day's slot; the 15:50 flatten survives a failed read instead of dying on it; the launch is a five-minute launchd tick that retries a partial stack from 03:45 to 04:30 ET. 18 new tests in <span class="mono">tools/test_recovery.py</span>.</div>
 
           <div class="kpis" style="margin-top:16px">
             <div class="kpi"><div class="k">Close, 27 Nov</div><div class="v">12:55:15 ET</div><div class="s">flat, every position</div></div>
@@ -606,9 +606,9 @@
 
     <div class="pkg">
       <ul class="filelist">
-        <li><span><a href="assets/Moomoo_Qoder_Submission.pptx" download>Moomoo_Qoder_Submission.pptx</a><span class="ds">14 slides, editable, 1280&times;720</span></span><span class="sz">50 KB</span></li>
-        <li><span><a href="assets/qoder-challenge-agent.zip" download>qoder-challenge-agent.zip</a><span class="ds">117 files: runners, guards, agents, specs, tests, evidence</span></span><span class="sz">497 KB</span></li>
-        <li><span><a href="assets/REPORT.md" download>REPORT.md</a><span class="ds">The written submission: design, results, failures, open items</span></span><span class="sz">26 KB</span></li>
+        <li><span><a href="assets/Moomoo_Qoder_Submission.pptx" download>Moomoo_Qoder_Submission.pptx</a><span class="ds">14 slides, editable, 1280&times;720</span></span><span class="sz">51 KB</span></li>
+        <li><span><a href="assets/qoder-challenge-agent.zip" download>qoder-challenge-agent.zip</a><span class="ds">117 files: runners, guards, agents, specs, tests, evidence</span></span><span class="sz">504 KB</span></li>
+        <li><span><a href="assets/REPORT.md" download>REPORT.md</a><span class="ds">The written submission: design, results, failures, closures</span></span><span class="sz">29 KB</span></li>
         <li><span><a href="assets/decisions.jsonl" download>decisions.jsonl</a><span class="ds">957 decision records, one JSON object per line</span></span><span class="sz">240 KB</span></li>
         <li><span><a href="assets/orders.csv" download>orders.csv</a><span class="ds">Every order the simulator accepted, refused or filled</span></span><span class="sz">24 KB</span></li>
         <li><span><a href="assets/fills.csv" download>fills.csv</a><span class="ds">Every fill with price, quantity and E.T. time</span></span><span class="sz">15 KB</span></li>
@@ -645,10 +645,11 @@
 
     <div class="pkg">
       <div>
-        <pre class="code"><span class="c"># 1. the five offline suites (103 tests, no network)</span>
+        <pre class="code"><span class="c"># 1. the six offline suites (121 tests, no network)</span>
 python3 tools/test_stops.py
 python3 tools/test_dropdrop_spx.py
 python3 tools/test_otspread.py
+python3 tools/test_recovery.py
 python3 tools/test_buckets.py
 python3 tools/test_parity.py
 

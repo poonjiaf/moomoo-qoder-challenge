@@ -317,3 +317,32 @@ All rule changes to the baseline are versioned files in this directory.
   guard stand down for the day: every one of their windows starts after the early
   close. SPXW/SPY/QQQ legs were none, so nothing needed closing.
 - Tests: `tools/test_stops.py` 20 → 25.
+
+## Defect closures — 2026-11-28 (the three open items, closed in code)
+
+The submission deck listed three defects as open. They are fixed rather than carried, and the
+deck and report now say closed. No entry, exit, sizing, strike or window rule changed.
+
+- **Phantom group (all four trend runners).** A trigger opens the day's group before an order
+  exists, so an entry that was refused or never filled left `in_group: true` and the group slot
+  spent, and no new trigger could fire for the rest of the day. New `abandon_group()` returns at
+  once if the group holds any quantity or lots (a partially filled group keeps its trail), and
+  otherwise clears the group state and returns the slot. Every refusal path in the buy loop
+  calls it — `daily buy cap`, `entries closed`, `no quote`, the 0.5% cap, the notional cap,
+  `halted`, `entry unfilled`. A buy that errors mid-flight goes through `settle_failed_entry()`,
+  which re-reads the broker: a landed fill is adopted, a still-working buy keeps the group, and
+  only a flat broker abandons it.
+- **Guardrail-12 backstop.** `flatten_options.wait_for_closers()` raised out of `main()` on a
+  failed position read (a rate limit on 2026-11-25 at 15:50), killing the process whose job is to
+  close every option leg. The read is now insulated: `safe_summary()` returns `None` and logs
+  `position_read_failed`; a failed pass read is retried (`pass_read_failed`); a failed final read
+  returns 1 (`final_read_failed`); `cancel_working()` and `--status` tolerate a failed order list
+  (`working_read_failed`), which is live — `sim order list --market US_OPTION` returns
+  `[SERVER_ERROR] backend business error`; `main()` wraps `wait_for_closers()` (`wait_error`).
+- **Launch retry.** [qca/agents_launch.py](../qca/agents_launch.py) is a five-minute launchd
+  watchdog (`StartInterval 300`) that starts missing agents on any tick between 03:45 and 04:30 ET,
+  catches up a wholly dead stack until 09:25 ET, and is idempotent through `start_agents.sh`.
+  Idle ticks write no log.
+- Tests: new [tools/test_recovery.py](../tools/test_recovery.py) — **18**, total **121** across six
+  suites. Not proven live: the launchd job was not loaded (trading window closed) and a 15:50
+  flatten cannot run outside a session.

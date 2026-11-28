@@ -393,11 +393,48 @@ died, and the guard closed the leg. *Fix (v1.51):* limit-only exits that cross t
 per attempt with cancel-and-replace, `place()` that returns None instead of raising, an exit that
 waits for a co-tenant's working order, and the close lock armed at 15:49:40 ET. 39 offline tests.
 
-Carried forward and still open, stated rather than hidden: (1) an unfilled-entry rollback clears
-`in_group`/`groups_used` while shares are still held, which would stop the 3% trail on a partially
-filled entry; (2) `flatten_options.wait_for_closers()` dies on a failed position read (a
-RATE_LIMIT hit on 2026-11-25 at 15:50); (3) the launch has no retry loop if it fails to fire at
-all. Each has a written fix plan in `strategy/CHANGELOG.md`'s open-items notes.
+Three defects that were still open on this deck's first build were closed on 2026-11-28, each in
+code with tests rather than in a note. They are stated here with what closed them, because an
+open item that quietly disappears is the same thing as a claim.
+
+**Closed 1 — the phantom group.** An entry that never became a position still held the day's group
+slot: `in_group` stayed true, `groups_used` stayed counted, and no new trigger could fire, while a
+partially filled entry could have its rollback clear `in_group` *with shares still held*, which
+would stop the 3% trail. All four runners now carry `abandon_group()`, which refuses to touch a
+group holding any quantity and otherwise clears the group state and returns the slot, and every
+refusal path in the buy loop calls it (`daily buy cap`, `entries closed`, `no quote`, the 0.5% and
+notional caps, `halted`, `entry unfilled`). A buy that errors mid-flight goes through
+`settle_failed_entry()`, which re-reads the broker: a fill that landed is adopted (qty, lots,
+`buys_today`), a buy still working keeps the group, and only a broker that reports flat abandons
+it. A working buy is never cancelled out from under a group that may still fill.
+
+**Closed 2 — the guardrail-12 backstop could kill itself.** On 2026-11-25 the 15:50 flatten hit a
+rate limit inside `wait_for_closers()` and raised out of `main()`, so the backstop that is supposed
+to close every option leg died waiting to *ask* whether another agent was closing. The read is now
+insulated three ways: `safe_summary()` returns `None` after logging `position_read_failed` instead
+of raising, `flatten()` retries a failed pass read (`pass_read_failed`) and returns 1 with
+`final_read_failed` rather than a traceback, and `wait_for_closers()` is wrapped in `main()` so a
+failure to wait can never stop the flatten. `cancel_working()` and `--status` also tolerate a
+failed order list — observed live on 2026-11-28, `sim order list --market US_OPTION` returns
+`[SERVER_ERROR] backend business error`, and the status command used to crash on it.
+
+**Closed 3 — the launch had no retry.** v1.52 replaced the QCA start with a single 16:40 SGT fire,
+so a Mac asleep at that minute, a reboot, or an unloaded job lost the whole session with nothing to
+retry it. [qca/agents_launch.py](qca/agents_launch.py) is now a watchdog: launchd fires it every
+five minutes (`StartInterval 300`) and the script gates on the ET clock — between 03:45 and 04:30
+ET it starts whatever is missing on every tick, after that it only catches up a wholly dead stack,
+and never after 09:25 ET. It is idempotent because `start_agents.sh` skips processes already
+running, so a partial start converges instead of double-starting. Idle ticks print one line and
+write no log file, so a five-minute cadence cannot flood `logs/`. The QCA 03:58 ET path stays as
+the redundant second one.
+
+The three fixes are covered by a new suite, [tools/test_recovery.py](tools/test_recovery.py) — 18
+tests that drive the rollback and the failed-entry paths against a stubbed broker, replay a failed
+position read at 15:50 on a fixed clock, and table-drive the launch gate at every boundary
+(03:30 / 03:50 / 04:10 / 04:30 / 06:00 / 09:20 / 09:30, weekend, holiday, window closed). What
+they cannot cover is stated in the changelog: the launchd job was not loaded because the trading
+window had closed, and a 15:50 flatten cannot be exercised outside a live session, so those two
+paths are proven offline only.
 
 ---
 
@@ -416,6 +453,7 @@ python3 dropdrop.py --check   # also: dairy.py --check, otspread.py --check
 python3 tools/test_stops.py           # 25 tests
 python3 tools/test_dropdrop_spx.py    # 30 tests
 python3 tools/test_otspread.py        # 39 tests
+python3 tools/test_recovery.py        # 18 tests
 python3 tools/test_buckets.py         # 5 tests
 python3 tools/test_parity.py          # 4 tests
 

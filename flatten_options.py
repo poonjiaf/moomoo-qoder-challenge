@@ -65,7 +65,9 @@ def cli_json(args: list[str], timeout: int = 45) -> dict:
     cmd = [moomoo_bin(), *args, "--format", "json", "--source", "skill"]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if proc.returncode != 0:
-        raise RuntimeError(f"{' '.join(cmd)} failed: {proc.stderr.strip() or proc.stdout.strip()}")
+        detail = (proc.stderr.strip() or proc.stdout.strip()).splitlines()
+        first = detail[0] if detail else f"exit {proc.returncode}"
+        raise RuntimeError(f"{' '.join(cmd[:4])} failed: {first}")
     return json.loads(proc.stdout or "{}")
 
 
@@ -160,7 +162,13 @@ def quote(code: str) -> dict:
 
 def cancel_working() -> int:
     canceled = 0
-    for o in working_option_orders():
+    try:
+        orders = working_option_orders()
+    except Exception as exc:  # noqa: BLE001
+        # the order list itself can fail; closing orders still go out
+        log("working_read_failed", {"error": str(exc)})
+        return 0
+    for o in orders:
         if cash_settled(o.get("symbol")):
             continue
         order_id = o.get("order_id")
@@ -253,6 +261,15 @@ def closer_active() -> list[str]:
     return fresh
 
 
+def safe_summary() -> dict | None:
+    """A log line must never be the thing that kills the 15:50 backstop."""
+    try:
+        return summarise(option_positions())
+    except Exception as exc:  # noqa: BLE001
+        log("position_read_failed", {"error": str(exc)})
+        return None
+
+
 def wait_for_closers() -> None:
     """Two processes flattening the same legs would oversell them; let the agent go first."""
     active = closer_active()
@@ -263,10 +280,10 @@ def wait_for_closers() -> None:
     while time.time() < deadline:
         active = closer_active()
         if not active:
-            log("closer_lock_released", {"positions": summarise(option_positions())})
+            log("closer_lock_released", {"positions": safe_summary()})
             return
         time.sleep(min(1.0, max(0.1, deadline - time.time())))
-    log("closer_lock_timeout", {"locks": closer_active(), "positions": summarise(option_positions())})
+    log("closer_lock_timeout", {"locks": closer_active(), "positions": safe_summary()})
 
 
 def split_settling(positions: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -289,7 +306,13 @@ def flatten(execute: bool) -> int:
         if now.time() >= STOP:
             log("stop_clock", {"time": now.isoformat(timespec="seconds")})
             break
-        closing, settling = split_settling(option_positions())
+        try:
+            closing, settling = split_settling(option_positions())
+        except Exception as exc:  # noqa: BLE001
+            # a broker read can fail mid-outage; the next pass retries it
+            log("pass_read_failed", {"attempt": attempt, "error": str(exc)})
+            time.sleep(POLL_S)
+            continue
         if settling:
             log("cash_settled_left_alone", {"legs": summarise(settling),
                                             "detail": "SPXW settles at 16:00 ET; no assignment risk"})
@@ -305,7 +328,11 @@ def flatten(execute: bool) -> int:
                 log("close_failed", {"symbol": position["symbol"], "error": str(exc)})
         time.sleep(POLL_S)
 
-    closing, settling = split_settling(option_positions())
+    try:
+        closing, settling = split_settling(option_positions())
+    except Exception as exc:  # noqa: BLE001
+        log("final_read_failed", {"error": str(exc)})
+        return 1
     if closing:
         log("NOT_FLAT", {"open": summarise(closing), "detail": closing})
         return 1
@@ -342,7 +369,12 @@ def main() -> int:
         for p in positions:
             note = "  cash-settled 16:00 ET — not flattened" if cash_settled(p["symbol"]) else ""
             print(f"  {p['symbol']:<24} qty {p['qty']:+.0f}  cost {p['cost']:.2f}  last {p['last']:.2f}{note}")
-        for o in working_option_orders():
+        try:
+            working = working_option_orders()
+        except Exception as exc:  # noqa: BLE001
+            print(f"working      unavailable ({exc})")
+            return 0
+        for o in working:
             print(f"  working order {o.get('order_id')} {o.get('symbol')} {o.get('side')} {o.get('qty')}")
         return 0
 
@@ -353,7 +385,11 @@ def main() -> int:
             log("weekend", {})
             return 0
         log("firing", {"time": datetime.now(ET).isoformat(timespec="seconds")})
-        wait_for_closers()
+        try:
+            wait_for_closers()
+        except Exception as exc:  # noqa: BLE001
+            # waiting is an optimisation, flattening is the guardrail
+            log("wait_error", {"error": str(exc)})
 
     return flatten(args.execute)
 
