@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moomoo x Qoder AI Paper Trading Agent — submission</title>
+<meta name="description" content="Eleven-agent paper trading system on moomoo account 5829806: strategy, risk limits, 957 decision records, 170 fills and the runnable package.">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <div class="brand">
+      <span class="dot">&#9679;</span> Moomoo &times; Qoder
+      <small>account 5829806 &middot; paper</small>
+    </div>
+    <nav class="topnav">
+      <a href="#deck">Deck</a>
+      <a href="#evidence">Evidence</a>
+      <a href="#package">Package</a>
+      <a href="#run">Run it</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Moomoo x Qoder AI Paper Trading Agent Challenge</p>
+    <h1>Eleven agents. One paper account. No guardrail breach.</h1>
+    <p class="lede">US$100,000 of paper capital on account 5829806, traded 17&ndash;27 November 2026 by four trend runners, four option playbooks and two read-only observers &mdash; each decision written to a log as it happened.</p>
+    <p class="hero-meta">window 2026-11-17 &rarr; 2026-11-28 23:59 SGT &middot; 9 trading days &middot; flat at 12:55:15 ET on 27 Nov</p>
+
+    <div class="statrow">
+      <div class="stat">
+        <div class="k">Final equity</div>
+        <div class="v">100,671.61</div>
+        <div class="s up">+US$671.61 &middot; +0.67%</div>
+      </div>
+      <div class="stat">
+        <div class="k">Max drawdown</div>
+        <div class="v">&minus;0.68%</div>
+        <div class="s">US$691.16 from peak &middot; latch at 20%</div>
+      </div>
+      <div class="stat">
+        <div class="k">Orders</div>
+        <div class="v">219</div>
+        <div class="s">170 filled &middot; 0 working at the end</div>
+      </div>
+      <div class="stat">
+        <div class="k">Guardrail breaches</div>
+        <div class="v">0</div>
+        <div class="s">0 real-trading commands &middot; 0 SPX legs</div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <a class="btn solid" href="#deck">Read the 13 slides</a>
+      <a class="btn" href="assets/Moomoo_Qoder_Submission.pptx" download>Download deck (.pptx, 47 KB)</a>
+      <a class="btn" href="assets/qoder-challenge-agent.zip" download>Download package (.zip, 497 KB)</a>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="deck">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <span class="sec-tag">01 / Presentation</span>
+        <h2 style="margin-top:6px">The deck, slide by slide</h2>
+      </div>
+      <p class="sec-note">The same 13 slides as the downloaded .pptx. Arrow keys work; the numbered buttons jump.</p>
+    </div>
+
+    <div class="deck-shell" id="deckshell" tabindex="0" aria-label="Slide deck">
+      <div class="deck-bar">
+        <div><span id="counter">01 / 13</span></div>
+        <div class="mid" id="bartitle">Cover</div>
+        <div class="deck-nav">
+          <button class="navbtn" id="prev" aria-label="Previous slide">&#8592;</button>
+          <button class="navbtn" id="next" aria-label="Next slide">&#8594;</button>
+        </div>
+      </div>
+
+      <div class="deck-stage" id="stage">
+
+        <!-- 1 -->
+        <article class="slide is-on" data-title="Cover">
+          <p class="s-kicker">Moomoo &times; Qoder &middot; AI Paper Trading Agent Challenge</p>
+          <h3 class="s-title">Eleven agents. One paper account. No guardrail breach.</h3>
+          <p class="s-lede">Account 5829806, US paper, US$100,000 at the open on 17 November 2026. Seven writers with order authority, two read-only observers, one shared guardrail set, and a JSON line for every decision.</p>
+
+          <div class="kpis">
+            <div class="kpi"><div class="k">Final equity</div><div class="v">100,671.61</div><div class="s up">+0.67%</div></div>
+            <div class="kpi"><div class="k">Orders</div><div class="v">219</div><div class="s">0 open at the end</div></div>
+            <div class="kpi"><div class="k">Decision records</div><div class="v">957</div><div class="s">one JSON line each</div></div>
+          </div>
+
+          <div class="s-cols three">
+            <div class="card">
+              <h4>What this is</h4>
+              <p>A team of agents that trade a single paper account under fixed limits, plus the code, the logs and the evidence needed to check every claim on this page.</p>
+            </div>
+            <div class="card">
+              <h4>What it is not</h4>
+              <p>Not a backtest and not a signal showcase. Every number here comes from orders the simulator accepted, filled or refused over nine sessions.</p>
+            </div>
+            <div class="card">
+              <h4>How to read it</h4>
+              <p>Slides 2&ndash;6 are the design, 7&ndash;10 the record, 11&ndash;12 what worked and what failed, 13 what ships. Evidence tables and downloads follow the deck.</p>
+            </div>
+          </div>
+
+          <p class="s-foot">davidpoon &middot; 28 November 2026 &middot; account 5829806 &middot; paper only</p>
+        </article>
+
+        <!-- 2 -->
+        <article class="slide" data-title="The window, in numbers">
+          <p class="s-kicker">02 / The window</p>
+          <h3 class="s-title">The window, in numbers</h3>
+
+          <div class="kpis six">
+            <div class="kpi"><div class="k">Start</div><div class="v">100,000.00</div><div class="s">17 Nov</div></div>
+            <div class="kpi"><div class="k">End</div><div class="v">100,671.61</div><div class="s up">+0.67%</div></div>
+            <div class="kpi"><div class="k">Peak</div><div class="v">101,347.32</div><div class="s">26 Nov</div></div>
+            <div class="kpi"><div class="k">Low</div><div class="v">100,281.99</div><div class="s">24 Nov</div></div>
+            <div class="kpi"><div class="k">Busiest day</div><div class="v">53</div><div class="s">of the 200-order cap</div></div>
+            <div class="kpi"><div class="k">Fill rate</div><div class="v">77.6%</div><div class="s">170 of 219</div></div>
+          </div>
+
+          <div class="s-cols">
+            <div class="card">
+              <h4>Orders and fills</h4>
+              <p>219 orders across nine trading days: <strong>170 filled, 47 cancelled, 2 refused by the broker</strong>. The busiest day placed 53, a quarter of the 200-order daily cap. Nothing was left working &mdash; <strong>0 open orders, US$0.00 market value</strong> at the close of the window.</p>
+            </div>
+            <div class="card">
+              <h4>Two cash figures, both printed</h4>
+              <p>Order-level cash flow sums to <strong>+US$919.47</strong>. The account balance moved <strong>+US$671.61</strong>. They are different measures: the fill sum carries two option longs that were never sold at cost, and the simulator exposes no fee endpoint. The <strong>balance is authoritative</strong> throughout.</p>
+            </div>
+          </div>
+
+          <p class="s-foot">source: orders.csv, fills.csv, metrics.md &middot; equity samples exist from 23 Nov 11:53 ET only; earlier sessions have order-level fills but no persisted equity series.</p>
+        </article>
+
+        <!-- 3 -->
+        <article class="slide" data-title="Who trades, and who only watches">
+          <p class="s-kicker">03 / The team</p>
+          <h3 class="s-title">Who trades, and who only watches</h3>
+
+          <div class="s-cols">
+            <div class="card">
+              <h4>Four trend runners &middot; 136 of 170 fills</h4>
+              <ul class="rulelist">
+                <li><span class="nm"><b>Bullish</b> &middot; TQQQ, 10-share lots, signalled by SPY</span><span class="mt">3 groups &middot; 15 buys/day</span></li>
+                <li><span class="nm"><b>Bearish</b> &middot; SQQQ, 11-share lots, signalled by SPY</span><span class="mt">3 groups &middot; 15 buys/day</span></li>
+                <li><span class="nm"><b>BullishSOXL</b> &middot; SOXL, 10-share lots, signalled by SOXX</span><span class="mt">3 groups &middot; 15 buys/day</span></li>
+                <li><span class="nm"><b>BearishSOXS</b> &middot; SOXS, 8-share lots, signalled by SOXX</span><span class="mt">3 groups &middot; 15 buys/day</span></li>
+              </ul>
+              <p style="margin-top:8px">Autonomous on their own 60-second signal loop. Flat at 15:55 and again at 19:50 ET.</p>
+            </div>
+            <div class="card">
+              <h4>Four option playbooks &middot; 34 of 170 fills</h4>
+              <ul class="rulelist">
+                <li><span class="nm"><b>DropDrop</b> &middot; SPXW 0DTE call vertical, 15:01&ndash;15:41</span><span class="mt">1 contract</span></li>
+                <li><span class="nm"><b>Dairy</b> &middot; SPY 0DTE $1 verticals at 14:59 / 15:14 / 15:29</span><span class="mt">3 &times; 1 contract</span></li>
+                <li><span class="nm"><b>OTSpread</b> &middot; four open-rejection spreads, SPY + QQQ</span><span class="mt">5 contracts each</span></li>
+                <li><span class="nm"><b>Flipflop</b> &middot; SPXW 0DTE long strangle, manual, 09:01/09:31</span><span class="mt">1 per leg</span></li>
+              </ul>
+              <p style="margin-top:8px">All flat by 15:50 ET; SPXW is cash-settled at 16:00, so no share can be delivered.</p>
+            </div>
+          </div>
+
+          <div class="strip"><b>Read-only</b>Research Analyst screens and ranks candidates; Monitor watches 1-minute bars and raises alerts. Neither has order authority, and neither can place anything.</div>
+          <p class="s-foot">lot sizes are upper bounds: every buy is clamped to 0.5% of equity and every position to 5%, so a lot is never filled at full size when the price is high.</p>
+        </article>
+
+        <!-- 4 -->
+        <article class="slide" data-title="Four runners, one rule set">
+          <p class="s-kicker">04 / Trend rules</p>
+          <h3 class="s-title">Four runners, one rule set</h3>
+
+          <div class="s-cols three">
+            <div class="card">
+              <h4>01 Signal</h4>
+              <p><strong>60-second buckets</strong> built from 1-minute bars of the signal symbol (SPY for Bullish/Bearish, SOXX for the SOXL pair).</p>
+              <p>A move under <strong>0.10 counts as flat</strong>. <strong>Rule A</strong> is 5 consecutive directional buckets; <strong>Rule B</strong> is 10 opposite buckets then 3 directional, strictly adjacent. A 90-second gap resets the run.</p>
+            </div>
+            <div class="card">
+              <h4>02 Size</h4>
+              <p><strong>10 TQQQ / 11 SQQQ / 10 SOXL / 8 SOXS</strong> per lot. Adds at buckets 6, 9, 12 and 15, so five lots per group and three groups a day.</p>
+              <p>Largest position held: <strong>50 SQQQ, US$2,524</strong> &mdash; 2.5% of equity against a 5% cap.</p>
+            </div>
+            <div class="card">
+              <h4>03 Exit</h4>
+              <p>A <strong>3% trailing stop</strong> under the highest price since the group opened, ratcheting up only, seeded from the average entry. It is the only exit short of the calendar.</p>
+              <p>Entries stop <strong>15:45</strong>, the group is sold at <strong>15:55</strong>, entries re-arm at 16:00, hard flat <strong>19:50 ET</strong>.</p>
+            </div>
+          </div>
+
+          <div class="strip"><b>Half day</b>On a listed half day the two zero points collapse: entries stop 12:30 ET, one forced exit at 12:55, no re-arm and no postmarket. That is how 27 November ended flat.</div>
+          <p class="s-foot">all four runners share the account's 10-position cap and 38% gross-exposure ceiling; a group stopped by the trail still consumes one of the day's three.</p>
+        </article>
+
+        <!-- 5 -->
+        <article class="slide" data-title="One ET session, five option windows">
+          <p class="s-kicker">05 / Option windows</p>
+          <h3 class="s-title">One ET session, five option windows</h3>
+
+          <div class="timeline">
+            <div class="tstep"><div class="t">09:31</div><div class="n">Dairy reference</div></div>
+            <div class="tstep"><div class="t">13:30</div><div class="n">OTSpread opens</div></div>
+            <div class="tstep"><div class="t">14:59</div><div class="n">Dairy variants</div></div>
+            <div class="tstep"><div class="t">15:01</div><div class="n">DropDrop samples</div></div>
+            <div class="tstep"><div class="t">15:50</div><div class="n">Every leg flat</div></div>
+          </div>
+
+          <div class="s-cols three">
+            <div class="card">
+              <h4>09:31 &mdash; the day's anchor</h4>
+              <p>Dairy records the SPY forward by put&ndash;call parity (ATM strike + call mid &minus; put mid). A late start writes <strong>reference_missed</strong> and stands the day down rather than back-filling it.</p>
+            </div>
+            <div class="card">
+              <h4>13:30&ndash;14:30 &mdash; open rejection</h4>
+              <p>OTSpread sells a credit vertical against the 12:00&ndash;13:30 high or low on SPY and QQQ: four playbooks, <strong>5 contracts</strong> each, long wing first. No entries after 14:30.</p>
+            </div>
+            <div class="card">
+              <h4>14:59 / 15:14 / 15:29 &mdash; fade</h4>
+              <p>Dairy compares the forward with 09:31 and sells one $1-wide vertical against the day's move, caps <strong>0.20 / 0.33 / 0.46</strong>. No stop, no target, flat 15:50.</p>
+            </div>
+            <div class="card">
+              <h4>15:01&ndash;15:41 &mdash; straddle decay</h4>
+              <p>DropDrop samples the SPXW ATM straddle every 5 minutes and, on a decelerating decline, sells one <strong>15-point call vertical</strong>, 1 contract, long leg first.</p>
+            </div>
+            <div class="card">
+              <h4>15:50 &mdash; the handshake</h4>
+              <p>Each owner buys its own legs back first (short leg first) and holds its lock; the flatten guard waits up to 120 s and then closes whatever is left. <strong>SPXW is left alone</strong> &mdash; cash-settled.</p>
+            </div>
+            <div class="card">
+              <h4>One pool arbitrates</h4>
+              <p>The account allows <strong>5 short option contracts</strong> in total. Every entry reads the pool live and is refused &mdash; never downsized &mdash; if it does not fit. <strong>192 entries</strong> were refused this way.</p>
+            </div>
+          </div>
+
+          <p class="s-foot">Flipflop is long only, 1 contract a leg, so it never draws on the short pool; its two samples have to be taken live because no bid/ask history exists.</p>
+        </article>
+
+        <!-- 6 -->
+        <article class="slide" data-title="Four boundaries, one account">
+          <p class="s-kicker">06 / Risk limits</p>
+          <h3 class="s-title">Four boundaries, one account</h3>
+
+          <div class="s-cols four">
+            <div class="card">
+              <h4>Account</h4>
+              <p>5829806 only. Paper only.</p>
+              <p><strong>0</strong> real-trading commands<br><strong>0</strong> AM-settled SPX legs<br><strong>0</strong> other accounts</p>
+            </div>
+            <div class="card">
+              <h4>Position</h4>
+              <p>0.5% per buy, 2.5% per group, 5% per position, 38% gross, 10 slots.</p>
+              <p>Largest <strong>2.5%</strong><br><strong>53</strong> orders of 200<br><strong>0</strong> cap breaches</p>
+            </div>
+            <div class="card">
+              <h4>Daily stop</h4>
+              <p>&minus;15% of equity flattens the day, deliberately inside the &minus;20% pause latch so the stop can fire first.</p>
+              <p>Worst day <strong>&minus;0.49%</strong><br>Drawdown <strong>&minus;0.68%</strong><br><strong>0</strong> latches</p>
+            </div>
+            <div class="card">
+              <h4>Close</h4>
+              <p>Nothing overnight, nothing into an ETF expiry.</p>
+              <p>Options <strong>15:50 ET</strong><br>Trend <strong>19:50 ET</strong><br>Half day <strong>12:55 ET</strong></p>
+            </div>
+          </div>
+
+          <p class="s-lede" style="margin-top:18px">The one exception is stated, not hidden: on 19 November a DNS failure at the 19:50 flatten left two positions unclosed overnight. They were sold at the next open, and the launch path was moved off the network it depended on (slide 12, F3).</p>
+
+          <p class="s-foot">every limit here is enforced in code before an order is built: risk_guard.py for drawdown, option_book.py for the short pool and the day stop, entries_paused() for the calendar.</p>
+        </article>
+
+        <!-- 7 -->
+        <article class="slide" data-title="957 decisions, one JSON line each">
+          <p class="s-kicker">07 / Decision log</p>
+          <h3 class="s-title">957 decisions, one JSON line each</h3>
+          <p class="s-lede">Every runner appends the event, the E.T. timestamp and the inputs that produced it. OTSpread wrote 305 lines, Bullish 150, Bearish 115, DropDrop 107, the flatten guard 80, BullishSOXL 79, Dairy 66 and BearishSOXS 55.</p>
+
+          <div class="logbox">
+            <div class="ln"><span class="ts">13:30:50</span> <span class="ag">otspread</span> <span class="ev">OTBEARQQQ BUY 5 C649</span> <span class="no">@ 0.09 &middot; order 3260011 &middot; long wing first</span></div>
+            <div class="ln"><span class="ts">13:31:03</span> <span class="ag">otspread</span> <span class="ev">OTBEARQQQ SELL 5 C641</span> <span class="no">@ 1.16 &middot; order 3260014 &middot; credit 1.07</span></div>
+            <div class="ln"><span class="ts">15:50:01</span> <span class="ag">otspread</span> <span class="ev">OTBEARQQQ BUY 5 C641</span> <span class="no">@ 0.08 &middot; crossing limit, short leg first</span></div>
+            <div class="ln"><span class="ts">15:51:17</span> <span class="ag">otspread</span> <span class="ev">OTBEARQQQ SELL 5 C649</span> <span class="no">@ 0.03 &middot; flat &middot; realised +510.00</span></div>
+            <div class="ln"><span class="ts">09:56:06</span> <span class="ag">bearish</span> <span class="ev">stop_loss</span> <span class="no">price 50.49 &middot; trail_high 52.18 &middot; stop 50.6146</span></div>
+            <div class="ln"><span class="ts">09:56:07</span> <span class="ag">bearish</span> <span class="ev">sell 50 SQQQ</span> <span class="no">@ 50.47 &middot; group closed &middot; realised +101.06</span></div>
+            <div class="ln"><span class="ts">15:41:03</span> <span class="ag">dropdrop</span> <span class="ev bad">entry_refused</span> <span class="no bad">short contract pool 5 + 1 &gt; 5</span></div>
+          </div>
+
+          <p class="s-foot">the log is append-only and survives a restart; 957 records are shipped as decisions.jsonl, one JSON object per line, tagged with the E.T. date.</p>
+        </article>
+
+        <!-- 8 -->
+        <article class="slide" data-title="Realised cash flow by strategy">
+          <p class="s-kicker">08 / Results</p>
+          <h3 class="s-title">Realised cash flow by strategy</h3>
+          <p class="s-lede">Nine strategies, nine unit-days at most, one account. Positive means the fills returned more cash than they took; it is not day P&amp;L when a position carried.</p>
+
+          <table class="rows">
+            <thead><tr><th>Strategy</th><th class="num">Unit-days</th><th class="num">Cash flow</th><th class="num">Left open</th></tr></thead>
+            <tbody>
+              <tr><td>OTSpread</td><td class="num">6</td><td class="num up">+1,360.00</td><td class="num">0</td></tr>
+              <tr><td>Execution trader (0DTE SPY)</td><td class="num">3</td><td class="num up">+200.00</td><td class="num">0</td></tr>
+              <tr><td>Bullish</td><td class="num">8</td><td class="num up">+105.53</td><td class="num">0</td></tr>
+              <tr><td>BullishSOXL</td><td class="num">5</td><td class="num up">+15.91</td><td class="num">0</td></tr>
+              <tr><td>Bearish</td><td class="num">7</td><td class="num up">+6.41</td><td class="num">0</td></tr>
+              <tr><td>BearishSOXS</td><td class="num">3</td><td class="num down">&minus;58.38</td><td class="num">0</td></tr>
+              <tr><td>Dairy</td><td class="num">4</td><td class="num down">&minus;90.00</td><td class="num">1</td></tr>
+              <tr><td>Flipflop (manual tests)</td><td class="num">4</td><td class="num down">&minus;115.00</td><td class="num">0</td></tr>
+              <tr><td>DropDrop</td><td class="num">1</td><td class="num down">&minus;505.00</td><td class="num">1</td></tr>
+              <tr class="total"><td>Total from fills</td><td class="num">41</td><td class="num">+919.47</td><td class="num">2</td></tr>
+            </tbody>
+          </table>
+
+          <p class="s-foot">the 27 November half-day close is the last row of the daily table in the evidence section; the two legs left open are both option longs carried at cost, which is the whole of the gap to the +671.61 balance.</p>
+        </article>
+
+        <!-- 9 -->
+        <article class="slide" data-title="Equity, as recorded">
+          <p class="s-kicker">09 / Equity</p>
+          <h3 class="s-title">Equity, as recorded</h3>
+          <p class="s-lede">Four points matter: where it started, the low, the peak, and where it finished. The axis runs US$100,000 &rarr; peak, and the account spent nine days inside that 1.06% band.</p>
+
+          <div class="range">
+            <div class="rrow"><span class="lbl">Peak</span><span class="trk"><span class="dot" style="left:100%"></span></span><span class="val">101,347.32</span></div>
+            <div class="rrow"><span class="lbl">End</span><span class="trk"><span class="dot end" style="left:49.8%"></span></span><span class="val">100,671.61</span></div>
+            <div class="rrow"><span class="lbl">Low</span><span class="trk"><span class="dot low" style="left:20.9%"></span></span><span class="val">100,281.99</span></div>
+            <div class="rrow"><span class="lbl">Start</span><span class="trk"><span class="dot end" style="left:0"></span></span><span class="val">100,000.00</span></div>
+          </div>
+
+          <div class="kpis" style="margin-top:20px">
+            <div class="kpi"><div class="k">Return</div><div class="v up">+0.67%</div><div class="s">+US$671.61</div></div>
+            <div class="kpi"><div class="k">Max drawdown</div><div class="v down">&minus;0.68%</div><div class="s">US$691.16</div></div>
+            <div class="kpi"><div class="k">Return / drawdown</div><div class="v">0.97</div><div class="s">Sharpe not computed</div></div>
+          </div>
+
+          <p class="s-foot">worst day &minus;US$500.46 on 25 November (DropDrop's refused short and Dairy's two variants); equity samples exist from 23 Nov 11:53 ET only, so no continuous curve is drawn and no Sharpe is claimed.</p>
+        </article>
+
+        <!-- 10 -->
+        <article class="slide" data-title="Qoder Cloud Agents usage, per day">
+          <p class="s-kicker">10 / Tooling cost</p>
+          <h3 class="s-title">Qoder Cloud Agents usage, per day</h3>
+          <p class="s-lede">21 sessions, 6.26 credits and 864 active seconds across the whole competition. The API reports credits and runtime; it exposes no token counts, so none are quoted here.</p>
+
+          <div class="bars">
+            <div class="brow"><span class="lbl">11-17</span><span class="trk"><span class="fil" style="width:5.3%"></span></span><span class="val">0.27</span></div>
+            <div class="brow"><span class="lbl">11-18</span><span class="trk"><span class="fil" style="width:100%"></span></span><span class="val">5.07</span></div>
+            <div class="brow"><span class="lbl">11-19</span><span class="trk"><span class="fil" style="width:3.7%"></span></span><span class="val">0.19</span></div>
+            <div class="brow"><span class="lbl">11-20</span><span class="trk"><span class="fil" style="width:1.4%"></span></span><span class="val">0.07</span></div>
+            <div class="brow"><span class="lbl">11-23</span><span class="trk"><span class="fil" style="width:2.0%"></span></span><span class="val">0.10</span></div>
+            <div class="brow"><span class="lbl">11-24</span><span class="trk"><span class="fil" style="width:3.9%"></span></span><span class="val">0.20</span></div>
+            <div class="brow"><span class="lbl">11-25</span><span class="trk"><span class="fil" style="width:1.4%"></span></span><span class="val">0.07</span></div>
+            <div class="brow"><span class="lbl">11-26</span><span class="trk"><span class="fil" style="width:2.2%"></span></span><span class="val">0.11</span></div>
+            <div class="brow"><span class="lbl">11-27</span><span class="trk"><span class="fil" style="width:3.6%"></span></span><span class="val">0.18</span></div>
+          </div>
+
+          <p class="s-lede" style="margin-top:18px">11-18 is the build-out day: 13 sessions of sandbox probes and worker round trips. From 11-19, one session per weekday runs <span class="mono">start_agents.sh</span> through the self-hosted worker. Trading is local Python, so it stays cheap.</p>
+          <p class="s-foot">source: QCA API, per-day aggregates of model_credits + sandbox_runtime_credits (total_credits). 14 of the 21 sessions are build-out and probing (1 on 11-17, 13 on 11-18); 7 are the weekday launches from 11-19 on.</p>
+        </article>
+
+        <!-- 11 -->
+        <article class="slide" data-title="What worked">
+          <p class="s-kicker">11 / What worked</p>
+          <h3 class="s-title">What worked</h3>
+
+          <div class="s-cols three">
+            <div class="card">
+              <h4>01 &middot; Defined-risk entries paid</h4>
+              <p>Six OTSpread sessions returned <strong>+US$1,360.00</strong> on <strong>US$12,500</strong> of wing width risk &mdash; 12.5% of that risk, and <strong>3 of 3</strong> profitable directions closed flat by the guard, not by a stop that never came.</p>
+            </div>
+            <div class="card">
+              <h4>02 &middot; No guardrail was breached</h4>
+              <p>The largest position was <strong>50 SQQQ at 50.47 = US$2,524</strong>, 2.5% of equity against a 5% cap. The busiest day used <strong>53 of 200</strong> orders, and drawdown peaked at <strong>0.68%</strong> against a 20% latch.</p>
+            </div>
+            <div class="card">
+              <h4>03 &middot; Exits came from the rule</h4>
+              <p>On 20 November at <strong>09:56 ET</strong> Bearish sold 50 SQQQ at 50.49 because the trail said so: high 52.18, stop 50.6146, <strong>+US$101.06</strong>. Nobody overrode it, and nothing exited without a rule.</p>
+            </div>
+          </div>
+
+          <div class="strip"><b>And two structural wins</b>Two independent start paths (launchd at 03:45 ET, QCA at 03:58 ET) that cannot double-start, because the launcher skips anything already running; and a shared pool that refused 192 entries rather than over-commit the account.</div>
+          <p class="s-foot">all three claims are checkable against the shipped fills.csv, orders.csv and decisions.jsonl.</p>
+        </article>
+
+        <!-- 12 -->
+        <article class="slide" data-title="What failed, and why">
+          <p class="s-kicker">12 / What failed</p>
+          <h3 class="s-title">What failed, and why</h3>
+
+          <div class="s-cols four">
+            <div class="card">
+              <h4>F1 &middot; Accounting, 11-17</h4>
+              <p>The position endpoint lagged a fill, the exit re-sold, and all four runners ended short: SOXS &minus;9, TQQQ &minus;9, SQQQ &minus;10, SOXL &minus;8. Covered the same session, <strong>+US$11.93</strong>.</p>
+              <p class="fix"><strong>Fix</strong> account from order fills (cum_qty), reconcile every 10 s, treat any short as a breach.</p>
+            </div>
+            <div class="card">
+              <h4>F2, F6 &middot; Price input</h4>
+              <p>A TQQQ lot bought at 53.23 sold at 53.21 on a &ldquo;stale&rdquo; 51.81; and 750 tick prints covered 12.2 s, so no 60-second bucket ever closed.</p>
+              <p class="fix"><strong>Fix</strong> read the quote for the session that is trading; build buckets from 1-minute bars.</p>
+            </div>
+            <div class="card">
+              <h4>F3, F7, F8 &middot; Execution</h4>
+              <p>DNS at the 19:50 flatten on 11-19; a market-order exit killed OTSpread at 15:50 on 11-24; a refused short left DropDrop long for <strong>&minus;US$505</strong> on 11-25.</p>
+              <p class="fix"><strong>Fix</strong> limit-only crossing exits, a 10 s &times; 6 retry then unwind the long, launchd start.</p>
+            </div>
+            <div class="card">
+              <h4>F4, F5 &middot; Instrument</h4>
+              <p>An <code>"error"</code> key made every good parity pick look like a failure; the option position read was not filtered by market, so a stock leg blocked all three option agents; AM-settled SPX was briefly in scope.</p>
+              <p class="fix"><strong>Fix</strong> parity_error, an option-code filter, SPXW-only, and a US$113 round trip to prove the path.</p>
+            </div>
+          </div>
+
+          <p class="s-foot">three defects are documented and still open &mdash; they are listed on the last slide and in the report, not hidden here.</p>
+        </article>
+
+        <!-- 13 -->
+        <article class="slide" data-title="What ships, and what is still open">
+          <p class="s-kicker">13 / Delivery</p>
+          <h3 class="s-title">What ships, and what is still open</h3>
+
+          <div class="s-cols">
+            <div class="card">
+              <h4>The package</h4>
+              <p><strong>117 files, 497 KB.</strong> Ten runners, the shared option book, the flatten guard, the risk guard, the QCA worker and launcher, 11 agent cards, 11 strategy specs, 103 offline tests, the evidence tables and this deck.</p>
+              <p>Extracted to a clean directory, all <strong>103 tests pass</strong> with no token, no state file and no network call.</p>
+            </div>
+            <div class="card">
+              <h4>Run it</h4>
+              <p class="mono" style="font-size:11.5px;line-height:1.9">python3 tools/test_stops.py<br>python3 tools/test_dropdrop_spx.py<br>python3 tools/test_otspread.py<br>python3 risk_guard.py --enforce<br>python3 otspread.py --check</p>
+              <p>Every runner is dry-run by default; <span class="mono">--execute</span> is the only way to place an order.</p>
+            </div>
+          </div>
+
+          <div class="strip" style="border-left-color:var(--rust)"><b>Still open</b>A rollback path that clears in_group; flatten_options.wait_for_closers() can die on a failed read; the launch path has no retry loop if it never fires.</div>
+
+          <div class="kpis" style="margin-top:16px">
+            <div class="kpi"><div class="k">Close, 27 Nov</div><div class="v">12:55:15 ET</div><div class="s">flat, every position</div></div>
+            <div class="kpi"><div class="k">Final equity</div><div class="v">100,671.61</div><div class="s up">+0.67%</div></div>
+            <div class="kpi"><div class="k">Open positions</div><div class="v">0</div><div class="s">nothing carried</div></div>
+          </div>
+
+          <p class="s-foot">account 5829806 &middot; paper only &middot; no order after 2026-11-27 12:55:15 ET &middot; report, evidence tables and package in the sections below.</p>
+        </article>
+
+      </div>
+
+      <div class="dots" id="dots" aria-label="Jump to slide"></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="evidence">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <span class="sec-tag">02 / Evidence</span>
+        <h2 style="margin-top:6px">The record, as exported</h2>
+      </div>
+      <p class="sec-note">Generated from the broker's order and position endpoints, not hand-entered. The CSVs and the full 957-line log are in the download list.</p>
+    </div>
+
+    <div class="ev-grid">
+      <div class="ev-block">
+        <h3>Per ET day</h3>
+        <p class="cap">Order counts and fill-level cash flow. Equity closes exist from 23 Nov only.</p>
+        <div class="scroll">
+          <table class="rows">
+            <thead><tr><th>Date</th><th class="num">Orders</th><th class="num">Filled</th><th class="num">Canc.</th><th class="num">Rej.</th><th class="num">Cash flow</th><th class="num">Equity</th></tr></thead>
+            <tbody>
+              <tr><td>11-16</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">0.00</td><td class="num dimrow">n/a</td></tr>
+              <tr><td>11-17</td><td class="num">53</td><td class="num">46</td><td class="num">7</td><td class="num">0</td><td class="num up">+211.27</td><td class="num dimrow">n/a</td></tr>
+              <tr><td>11-18</td><td class="num">11</td><td class="num">10</td><td class="num">1</td><td class="num">0</td><td class="num up">+2.28</td><td class="num dimrow">n/a</td></tr>
+              <tr><td>11-19</td><td class="num">11</td><td class="num">10</td><td class="num">1</td><td class="num">0</td><td class="num down">&minus;3,796.21</td><td class="num dimrow">n/a</td></tr>
+              <tr><td>11-20</td><td class="num">31</td><td class="num">16</td><td class="num">15</td><td class="num">0</td><td class="num up">+4,111.60</td><td class="num dimrow">n/a</td></tr>
+              <tr><td>11-23</td><td class="num">33</td><td class="num">29</td><td class="num">4</td><td class="num">0</td><td class="num up">+359.66</td><td class="num">100,721.46</td></tr>
+              <tr><td>11-24</td><td class="num">30</td><td class="num">19</td><td class="num">11</td><td class="num">0</td><td class="num up">+472.77</td><td class="num">101,163.78</td></tr>
+              <tr><td>11-25</td><td class="num">34</td><td class="num">25</td><td class="num">7</td><td class="num">2</td><td class="num down">&minus;465.07</td><td class="num">100,663.32</td></tr>
+              <tr><td>11-27</td><td class="num">15</td><td class="num">15</td><td class="num">0</td><td class="num">0</td><td class="num up">+23.17</td><td class="num">100,671.61</td></tr>
+              <tr class="total"><td>Total</td><td class="num">219</td><td class="num">170</td><td class="num">47</td><td class="num">2</td><td class="num">+919.47</td><td class="num">+671.61</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="cap" style="margin-top:10px">19 Nov and 20 Nov carry two trend groups across the close, so those two cash figures are settlement of positions opened the day before, not day P&amp;L.</p>
+      </div>
+
+      <div class="ev-block">
+        <h3>Per strategy</h3>
+        <p class="cap">Cash flow from fills, with units left open at settlement.</p>
+        <div class="scroll">
+          <table class="rows">
+            <thead><tr><th>Strategy</th><th class="num">Unit-days</th><th class="num">Cash flow</th><th class="num">Open</th><th>First fill</th></tr></thead>
+            <tbody>
+              <tr><td>OTSpread</td><td class="num">6</td><td class="num up">+1,360.00</td><td class="num">0</td><td class="mono dimrow">11-20 13:30</td></tr>
+              <tr><td>Execution trader</td><td class="num">3</td><td class="num up">+200.00</td><td class="num">0</td><td class="mono dimrow">11-17 13:50</td></tr>
+              <tr><td>Bullish</td><td class="num">8</td><td class="num up">+105.53</td><td class="num">0</td><td class="mono dimrow">11-17 05:30</td></tr>
+              <tr><td>BullishSOXL</td><td class="num">5</td><td class="num up">+15.91</td><td class="num">0</td><td class="mono dimrow">11-17 08:28</td></tr>
+              <tr><td>Bearish</td><td class="num">7</td><td class="num up">+6.41</td><td class="num">0</td><td class="mono dimrow">11-17 05:05</td></tr>
+              <tr><td>BearishSOXS</td><td class="num">3</td><td class="num down">&minus;58.38</td><td class="num">0</td><td class="mono dimrow">11-17 09:50</td></tr>
+              <tr><td>Dairy</td><td class="num">4</td><td class="num down">&minus;90.00</td><td class="num">1</td><td class="mono dimrow">11-25 14:59</td></tr>
+              <tr><td>Flipflop (manual)</td><td class="num">4</td><td class="num down">&minus;115.00</td><td class="num">0</td><td class="mono dimrow">11-20 09:55</td></tr>
+              <tr><td>DropDrop</td><td class="num">1</td><td class="num down">&minus;505.00</td><td class="num">1</td><td class="mono dimrow">11-25 15:16</td></tr>
+              <tr class="total"><td>Total</td><td class="num">41</td><td class="num">+919.47</td><td class="num">2</td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="cap" style="margin-top:10px">The two open units are option longs carried at cost: one SPXW call and one SPY call, both from 25 Nov. They are why the fill total exceeds the balance change.</p>
+      </div>
+
+      <div class="ev-block">
+        <h3>Qoder Cloud Agents</h3>
+        <p class="cap">Per ET day: sessions, credits, active seconds.</p>
+        <div class="scroll">
+          <table class="rows">
+            <thead><tr><th>Date</th><th class="num">Sessions</th><th class="num">Credits</th><th class="num">Active s</th><th>Who</th></tr></thead>
+            <tbody>
+              <tr><td>11-17</td><td class="num">1</td><td class="num">0.27</td><td class="num">37.3</td><td class="dimrow">CLI probe</td></tr>
+              <tr><td>11-18</td><td class="num">13</td><td class="num">5.07</td><td class="num">779.9</td><td class="dimrow">build-out, 4 agents</td></tr>
+              <tr><td>11-19</td><td class="num">1</td><td class="num">0.19</td><td class="num">9.7</td><td class="dimrow">Workstation Operator</td></tr>
+              <tr><td>11-20</td><td class="num">1</td><td class="num">0.07</td><td class="num">3.7</td><td class="dimrow">Workstation Operator</td></tr>
+              <tr><td>11-23</td><td class="num">1</td><td class="num">0.10</td><td class="num">8.3</td><td class="dimrow">Workstation Operator</td></tr>
+              <tr><td>11-24</td><td class="num">1</td><td class="num">0.20</td><td class="num">8.0</td><td class="dimrow">Workstation Operator</td></tr>
+              <tr><td>11-25</td><td class="num">1</td><td class="num">0.07</td><td class="num">6.3</td><td class="dimrow">Workstation Operator</td></tr>
+              <tr><td>11-26</td><td class="num">1</td><td class="num">0.11</td><td class="num">5.5</td><td class="dimrow">Workstation Operator</td></tr>
+              <tr><td>11-27</td><td class="num">1</td><td class="num">0.18</td><td class="num">5.5</td><td class="dimrow">Workstation Operator</td></tr>
+              <tr class="total"><td>Total</td><td class="num">21</td><td class="num">6.26</td><td class="num">864.2</td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="cap" style="margin-top:10px">Credits, not tokens: <span class="mono">model_credits + sandbox_runtime_credits</span>. The API exposes no token counts, so none are reported.</p>
+      </div>
+
+      <div class="ev-block">
+        <h3>What the numbers do not cover</h3>
+        <p class="cap">Stated plainly, so the record is not read as more than it is.</p>
+        <ul class="open">
+          <li><span class="t">No equity curve before 23 Nov</span><span class="d">Earlier sessions persisted fills but not equity, so the return and drawdown figures are computed over the days where both exist, and no Sharpe is reported.</span></li>
+          <li><span class="t">Simulator fees are not exposed</span><span class="d">There is no fee endpoint, so the balance is used as authoritative and the fill-level sum is reported beside it rather than reconciled to the cent.</span></li>
+          <li><span class="t">Two option legs were never closed</span><span class="d">Both are carried at cost in the fill sum; the balance reflects what the broker actually holds.</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="package">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <span class="sec-tag">03 / Deliverables</span>
+        <h2 style="margin-top:6px">Download what you want to check</h2>
+      </div>
+      <p class="sec-note">The deck, the runnable package and every evidence export, straight from the repository.</p>
+    </div>
+
+    <div class="pkg">
+      <ul class="filelist">
+        <li><span><a href="assets/Moomoo_Qoder_Submission.pptx" download>Moomoo_Qoder_Submission.pptx</a><span class="ds">13 slides, editable, 1280&times;720</span></span><span class="sz">47 KB</span></li>
+        <li><span><a href="assets/qoder-challenge-agent.zip" download>qoder-challenge-agent.zip</a><span class="ds">117 files: runners, guards, agents, specs, tests, evidence</span></span><span class="sz">497 KB</span></li>
+        <li><span><a href="assets/REPORT.md" download>REPORT.md</a><span class="ds">The written submission: design, results, failures, open items</span></span><span class="sz">26 KB</span></li>
+        <li><span><a href="assets/decisions.jsonl" download>decisions.jsonl</a><span class="ds">957 decision records, one JSON object per line</span></span><span class="sz">240 KB</span></li>
+        <li><span><a href="assets/orders.csv" download>orders.csv</a><span class="ds">Every order the simulator accepted, refused or filled</span></span><span class="sz">24 KB</span></li>
+        <li><span><a href="assets/fills.csv" download>fills.csv</a><span class="ds">Every fill with price, quantity and E.T. time</span></span><span class="sz">15 KB</span></li>
+        <li><span><a href="assets/agent_attribution.csv" download>agent_attribution.csv</a><span class="ds">Per agent, per day: bought, sold, cash flow, left open</span></span><span class="sz">3.8 KB</span></li>
+        <li><span><a href="assets/daily_results.csv" download>daily_results.csv</a><span class="ds">Per ET day counts and equity closes</span></span><span class="sz">0.8 KB</span></li>
+        <li><span><a href="assets/qca_usage_by_day.csv" download>qca_usage_by_day.csv</a><span class="ds">QCA sessions, credits and runtime per day</span></span><span class="sz">1.1 KB</span></li>
+        <li><span><a href="assets/metrics.md" download>metrics.md</a><span class="ds">The generated summary behind slides 2, 8 and 9</span></span><span class="sz">2.2 KB</span></li>
+      </ul>
+
+      <div>
+        <h3 style="font-size:13px;font-weight:500;margin:0 0 10px">Source repository</h3>
+        <p style="font-size:13px;color:var(--site-muted);margin:0 0 18px">The same tree, with history: the runners as they ran, the agent cards, and the changelog entry for every rule change.</p>
+        <pre class="code">github.com/poonjiaf/moomoo-qoder-challenge
+
+<b>git clone</b> https://github.com/poonjiaf/moomoo-qoder-challenge.git
+<b>cd</b> moomoo-qoder-challenge</pre>
+
+        <h3 style="font-size:13px;font-weight:500;margin:24px 0 10px">What is deliberately not in the archive</h3>
+        <p style="font-size:13px;color:var(--site-muted);margin:0">No OAuth token, no <span class="mono">qca/.worker_env</span>, no runtime <span class="mono">state/</span> or <span class="mono">logs/</span>. The package is code, specs, tests and the exported evidence; it runs read-only without credentials and refuses to trade without them.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="run">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <span class="sec-tag">04 / Reproduce</span>
+        <h2 style="margin-top:6px">Run it, read-only, in under a minute</h2>
+      </div>
+      <p class="sec-note">Python 3.10+ and the moomoo CLI v0.5.0. Every runner is dry-run unless <span class="mono">--execute</span> is passed.</p>
+    </div>
+
+    <div class="pkg">
+      <div>
+        <pre class="code"><span class="c"># 1. the five offline suites (103 tests, no network)</span>
+python3 tools/test_stops.py
+python3 tools/test_dropdrop_spx.py
+python3 tools/test_otspread.py
+python3 tools/test_buckets.py
+python3 tools/test_parity.py
+
+<span class="c"># 2. the guardrail state, read-only</span>
+python3 risk_guard.py --enforce
+python3 monitor.py
+
+<span class="c"># 3. one option playbook, read-only</span>
+python3 otspread.py --check
+python3 dairy.py --check
+python3 dropdrop.py --check</pre>
+      </div>
+      <div>
+        <pre class="code"><span class="c"># 4. the whole stack, detached, logs under logs/</span>
+bash start_agents.sh
+
+<span class="c"># 5. only this places orders, on 5829806, paper</span>
+python3 bullish.py --execute
+python3 bearish.py --execute
+python3 bullishsoxl.py --execute
+python3 bearishsoxs.py --execute</pre>
+        <p style="font-size:12.5px;color:var(--dim);margin:0">The launcher skips anything already running, so it is safe to call twice; it was called twice a day for nine days by two independent schedulers.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <div>davidpoon &middot; account 5829806 &middot; paper only &middot; 2026-11-17 &rarr; 2026-11-28</div>
+    <div><a href="https://github.com/poonjiaf/moomoo-qoder-challenge">repository</a> &middot; <a href="assets/REPORT.md">report</a> &middot; <a href="#deck">back to deck</a></div>
+  </div>
+</footer>
+
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

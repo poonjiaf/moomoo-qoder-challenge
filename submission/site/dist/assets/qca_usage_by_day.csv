@@ -1,0 +1,11 @@
+et_date,sessions,credits,active_seconds,agents,session_ids
+2026-11-17,1,0.27,37.3,CLI probe,sess_00vr8uthmtslc66rlk9n
+2026-11-18,13,5.07,779.9,CLI probe; Moomoo Challenge Runner; Moomoo Workstation Operator; Sandbox Probe,sess_00vuxt5mi0dtusm4rzn9 sess_00vuybuf7egw01t6huf0 sess_00vv1rd96j30gnjp9bb3 sess_00vv4u7n335z4uj3bzbt sess_00vvc4oa08wsg0ycxpbx sess_00vvejwiocn40pufijxh sess_00vvg8xxo8g74869q8vm sess_00vvgf8wv241s6tornuh sess_00vvi4mio1udc7ol68ir sess_00vvk1f1tzjswd96s947 sess_00vvkfw1gk9a85owy4ty sess_00vvv1po3i5mpdrry9ri sess_00vw0uupzmsch90cq80i
+2026-11-19,1,0.19,9.7,Moomoo Workstation Operator,sess_00vyaua46cp34ejusgae
+2026-11-20,1,0.07,3.7,Moomoo Workstation Operator,sess_00w1v8f10ufwgoolgpea
+2026-11-23,1,0.1,8.3,Moomoo Workstation Operator,sess_00wdgqdjjz4e8sun4yt0
+2026-11-24,1,0.2,8.0,Moomoo Workstation Operator,sess_00wg52ft6rf9csdxd2rf
+2026-11-25,1,0.07,6.3,Moomoo Workstation Operator,sess_00wkj6rknkbuou8nrmuu
+2026-11-26,1,0.11,5.5,Moomoo Workstation Operator,sess_00wn9ykmohds02gu842t
+2026-11-27,1,0.18,5.5,Moomoo Workstation Operator,sess_00wquf3ppsa9sqblrjse
+TOTAL,21,6.26,864.2,,
